@@ -1,0 +1,37 @@
+# ── Secrets & environment ────────────────────────────────────────────────
+.env
+.env.local
+.env.*.local
+*.local
+
+# ── Backend (Spring Boot / Maven) ────────────────────────────────────────
+# H2 dev DB + locally-stored uploads
+backend/target/
+backend/data/
+backend/.mvn/
+*.jar
+!**/maven-wrapper.jar
+
+# ── Frontend (Vite / Node) ───────────────────────────────────────────────
+app/node_modules/
+app/dist/
+app/dist-ssr/
+
+# ── Editor / OS ──────────────────────────────────────────────────────────
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+
+# ── Logs ─────────────────────────────────────────────────────────────────
+*.log
+npm-debug.log*
+
+# ── Dev scratch / not part of the shipped app ────────────────────────────
+# local agent/IDE config
+.claude/
+# design storyboard frames (unused by the app)
+_frames/
+# standalone early mockup (the real app lives in app/)
+InterviewAce.html

@@ -9,9 +9,11 @@ services:
     plan: free                       # change to "starter" for always-on + stable WebSockets
     region: singapore
     rootDir: backend
-    dockerfilePath: backend/Dockerfile
+    dockerfilePath: ./Dockerfile     # relative to rootDir (backend/)
+    dockerContext: .                 # build context = backend/ (where pom.xml + src live)
     healthCheckPath: /actuator/health/liveness
-    numInstances: 1                  # MUST stay 1 — see note above
+    # NOTE: keep this a single instance only (free tier already is). In-memory
+    # matchmaking, chat history, STOMP broker and rate limiter break if scaled.
     envVars:
       - key: SPRING_PROFILES_ACTIVE
         value: prod

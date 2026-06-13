@@ -1,0 +1,402 @@
+import { useState, useEffect, useMemo, useCallback } from "react";
+import { Link } from "react-router-dom";
+import { AppShell } from "@/components/layout/AppShell";
+import { Avatar } from "@/components/ui/Avatar";
+import { Button } from "@/components/ui/Button";
+import { MetaTag } from "@/components/ui/MetaTag";
+import { cn } from "@/lib/cn";
+import { useRole } from "@/hooks/useRole";
+import { api } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
+import { toast } from "@/components/ui/Toast";
+
+const TABS = ["Upcoming", "Past", "Cancelled"];
+
+const COLORS = ["#d6f33d", "#178a5a", "#b8a3ff", "#ffb59a", "#e9f97a", "#ff8676", "#15163b"];
+const colorFor = (id) => COLORS[(Number(id) || 0) % COLORS.length];
+const initialsOf = (n) => {
+  if (!n) return "??";
+  const p = n.trim().split(/\s+/);
+  return p.length === 1 ? p[0].slice(0, 2).toUpperCase() : (p[0][0] + p[p.length - 1][0]).toUpperCase();
+};
+const fmtDate = (iso) => {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric" }) + " · " +
+    d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+};
+
+const TYPE_LABEL = { AI: "AI mock", STRANGER: "Peer mock", PROFESSIONAL: "1:1 session" };
+const STATUS_LABEL = {
+  scheduled: "Scheduled",
+  in_progress: "In progress",
+  completed: "Completed",
+  cancelled: "Cancelled",
+  abandoned: "Expired",
+  pending: "Pending",
+  rejected: "Declined",
+  expired: "Expired",
+  accepted: "Accepted",
+};
+
+export const Sessions = () => {
+  const role = useRole();
+  const { user } = useAuth();
+  const [tab, setTab] = useState(0);
+  const [sessions, setSessions] = useState([]);
+  const [requests, setRequests] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [reviewFor, setReviewFor] = useState(null); // rawId of session being reviewed
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewBody, setReviewBody] = useState("");
+  const [reviewedIds, setReviewedIds] = useState(() => new Set());
+
+  // Everything on this page comes from the database, with a poll so booking
+  // decisions and session-state changes show up without a manual refresh.
+  const load = useCallback(async () => {
+    if (!user) return;
+    const isPro = role === "professional";
+    const [sesRes, reqRes] = await Promise.allSettled([
+      api.get("/api/sessions?page=0&size=50"),
+      api.get(`/api/sessions/requests/${isPro ? "incoming" : "outgoing"}?page=0&size=50`),
+    ]);
+    if (sesRes.status === "rejected" && reqRes.status === "rejected") {
+      throw new Error(sesRes.reason?.message || "Couldn't load sessions.");
+    }
+
+    const sesContent = sesRes.status === "fulfilled" ? (sesRes.value.content || []) : [];
+    setSessions(sesContent.map((s) => {
+      const iAmDev = s.developerId === user.id;
+      let name, cId, avatar;
+      if (s.sessionType === "AI") {
+        name = "AI Interviewer"; cId = 0; avatar = null;
+      } else if (s.sessionType === "STRANGER") {
+        name = iAmDev ? s.strangerOpponentName : s.developerName;
+        cId = iAmDev ? s.strangerOpponentId : s.developerId;
+        avatar = iAmDev ? s.strangerOpponentAvatarUrl : s.developerAvatarUrl;
+      } else {
+        name = iAmDev ? s.professionalName : s.developerName;
+        cId = iAmDev ? s.professionalId : s.developerId;
+        avatar = iAmDev ? s.professionalAvatarUrl : s.developerAvatarUrl;
+      }
+      const when = s.scheduledAt || s.startedAt || s.endedAt;
+      return {
+        kind: "session",
+        key: `s${s.id}`,
+        rawId: s.id,
+        type: s.sessionType,
+        with: name || "—",
+        initials: initialsOf(name),
+        avatarUrl: avatar,
+        color: colorFor(cId),
+        domain: s.domain || "Mock",
+        when,
+        date: fmtDate(when),
+        endedAt: s.endedAt,
+        duration: s.durationMin || 45,
+        status: (s.status || "SCHEDULED").toLowerCase(),
+        sessionType: s.sessionType,
+        paymentStatus: s.paymentStatus,            // NONE | PENDING | PAID
+        amountPaise: s.amountPaise,
+        // A professional session needs payment before it's joinable.
+        needsPayment: s.sessionType === "PROFESSIONAL" && iAmDev && s.paymentStatus === "PENDING",
+        joinable: (s.sessionType !== "PROFESSIONAL" || s.paymentStatus === "PAID") &&
+          (s.status === "IN_PROGRESS" ||
+          (s.status === "SCHEDULED" && s.scheduledAt && new Date(s.scheduledAt) <= new Date(Date.now() + 30 * 60 * 1000))),
+      };
+    }));
+
+    const reqContent = reqRes.status === "fulfilled" ? (reqRes.value.content || []) : [];
+    setRequests(reqContent.map((r) => {
+      const name = isPro ? r.developerName : r.professionalName;
+      const cId = isPro ? r.developerId : r.professionalId;
+      const avatar = isPro ? r.developerAvatarUrl : r.professionalAvatarUrl;
+      const when = r.chosenSlot || r.createdAt;
+      return {
+        kind: "request",
+        key: `r${r.id}`,
+        rawId: r.id,
+        type: "PROFESSIONAL",
+        with: name || "—",
+        initials: initialsOf(name),
+        avatarUrl: avatar,
+        color: colorFor(cId),
+        domain: r.domain || "Mock",
+        when,
+        date: fmtDate(when),
+        duration: r.durationMin || 45,
+        status: (r.status || "PENDING").toLowerCase(),
+        message: r.message,
+        decidedAt: r.decidedAt,
+      };
+    }));
+  }, [user, role]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    (async () => {
+      try {
+        await load();
+        if (!cancelled) setError(null);
+      } catch (e) {
+        if (!cancelled) setError(e.message || "Couldn't load sessions.");
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    // Status sync: poll so accepted/rejected/cancelled/completed states appear
+    // without a manual refresh.
+    const id = setInterval(() => { load().then(() => setError(null)).catch(() => {}); }, 10_000);
+    return () => { cancelled = true; clearInterval(id); };
+  }, [load, reloadKey]);
+
+  // ── Tab partitions ───────────────────────────────────────────────────────────
+  const upcoming = useMemo(() => {
+    const items = [
+      // Pending booking requests appear the moment they're sent.
+      ...requests.filter((r) => r.status === "pending"),
+      ...sessions.filter((s) => ["scheduled", "in_progress"].includes(s.status)),
+    ];
+    // Soonest first; items without a time go last.
+    return items.sort((a, b) => new Date(a.when || 8.64e15) - new Date(b.when || 8.64e15));
+  }, [requests, sessions]);
+
+  const past = useMemo(
+    () => sessions.filter((s) => s.status === "completed")
+      .sort((a, b) => new Date(b.endedAt || b.when || 0) - new Date(a.endedAt || a.when || 0)),
+    [sessions]
+  );
+
+  const cancelled = useMemo(() => {
+    const items = [
+      ...sessions.filter((s) => ["cancelled", "abandoned"].includes(s.status)),
+      ...requests.filter((r) => ["rejected", "cancelled", "expired"].includes(r.status)),
+    ];
+    return items.sort((a, b) => new Date(b.decidedAt || b.when || 0) - new Date(a.decidedAt || a.when || 0));
+  }, [sessions, requests]);
+
+  const cancelReason = (item) => {
+    if (item.kind === "request") {
+      if (item.status === "rejected") return "Declined by the professional";
+      if (item.status === "cancelled") return role === "professional" ? "Cancelled by the developer" : "Cancelled by you";
+      if (item.status === "expired") return "Request expired";
+    }
+    if (item.status === "abandoned") return "Expired — never started";
+    return "Cancelled";
+  };
+
+  // ── Actions ──────────────────────────────────────────────────────────────────
+  const cancelRequest = async (id) => {
+    try {
+      await api.del(`/api/sessions/requests/${id}`);
+      toast.info("Booking request cancelled.");
+      load().catch(() => {});
+    } catch (e) {
+      toast.error(`Couldn't cancel: ${e.message || "try again"}`);
+    }
+  };
+
+  const [payingId, setPayingId] = useState(null);
+  const pay = async (s) => {
+    setPayingId(s.rawId);
+    try {
+      const { payForSession } = await import("@/lib/payment");
+      await payForSession(s.rawId, { name: user?.name, email: user?.email });
+      toast.success("Payment successful — your session is confirmed.");
+      await load();
+    } catch (e) {
+      if ((e.message || "").includes("cancelled")) toast.info("Payment cancelled.");
+      else toast.error(`Payment failed: ${e.message || "try again"}`);
+    } finally {
+      setPayingId(null);
+    }
+  };
+
+  const submitReview = async () => {
+    try {
+      await api.post(`/api/sessions/${reviewFor}/review`, { rating: reviewRating, body: reviewBody.trim() || null });
+      setReviewedIds((s) => new Set([...s, reviewFor]));
+      setReviewFor(null); setReviewBody(""); setReviewRating(5);
+      toast.info("Review submitted — thank you!");
+    } catch (e) {
+      toast.error(`Couldn't submit review: ${e.message || "try again"}`);
+    }
+  };
+
+  // ── Shared bits ──────────────────────────────────────────────────────────────
+  const statusTone = (st) =>
+    st === "in_progress" ? "text-brand-emerald" :
+    st === "pending" ? "text-warning" :
+    st === "completed" ? "text-ink-2" :
+    ["cancelled", "rejected", "abandoned", "expired"].includes(st) ? "text-danger" : "text-success";
+
+  const Row = ({ item, children, danger }) => (
+    <li className={cn(
+      "flex flex-wrap items-center gap-4 rounded-2xl p-5",
+      danger ? "border-l-4 border-danger bg-danger/[0.04]" : "border border-line bg-bg-elevated"
+    )}>
+      <Avatar initials={item.initials} src={item.avatarUrl} color={item.color} size="md" />
+      <div className="min-w-0 flex-1">
+        <p className="text-[14.5px] font-medium text-ink">
+          {item.with} · <span className="text-ink-3">{item.domain}</span>
+          <span className="ml-2 rounded-full border border-line px-2 py-0.5 text-[10.5px] text-ink-3 align-middle">{TYPE_LABEL[item.type] || item.type}</span>
+        </p>
+        <p className="text-[12.5px] text-ink-3">{item.date} · {item.duration} min</p>
+      </div>
+      {children}
+    </li>
+  );
+
+  const EmptyState = ({ text, sub }) => (
+    <div className="rounded-2xl border border-dashed border-line p-10 text-center">
+      <p className="text-[14.5px] font-medium text-ink">{text}</p>
+      {sub && <p className="mt-1 text-[12.5px] text-ink-3">{sub}</p>}
+    </div>
+  );
+
+  const Skeleton = () => (
+    <ul className="space-y-3">
+      {[0, 1, 2].map((i) => (
+        <li key={i} className="flex animate-pulse items-center gap-4 rounded-2xl border border-line bg-bg-elevated p-5">
+          <div className="h-10 w-10 rounded-full bg-bg-tinted" />
+          <div className="flex-1 space-y-2">
+            <div className="h-4 w-1/3 rounded bg-bg-tinted" />
+            <div className="h-3 w-1/4 rounded bg-bg-tinted" />
+          </div>
+          <div className="h-8 w-20 rounded-xl bg-bg-tinted" />
+        </li>
+      ))}
+    </ul>
+  );
+
+  return (
+    <AppShell title="My sessions" subtitle={role === "professional" ? "Sessions you're running for developers." : "Your booked, completed and cancelled sessions."}>
+      <nav className="mb-8 flex gap-1 border-b border-line">
+        {TABS.map((t, i) => (
+          <button key={t} onClick={() => setTab(i)} className={cn("eyebrow whitespace-nowrap px-4 py-3 transition-colors", tab === i ? "text-ink border-b-2 border-ink -mb-px" : "text-ink-3 hover:text-ink")}>
+            {t} {!loading && <span className="ml-1 text-ink-4">{[upcoming, past, cancelled][i].length}</span>}
+          </button>
+        ))}
+      </nav>
+
+      {loading && <Skeleton />}
+
+      {!loading && error && (
+        <div className="rounded-2xl border border-line bg-bg-elevated p-10 text-center">
+          <p className="text-[15px] font-medium text-ink">Couldn&rsquo;t load your sessions</p>
+          <p className="mt-1 text-[13px] text-ink-3">{error}</p>
+          <Button size="sm" className="mt-5" onClick={() => setReloadKey((k) => k + 1)}>Try again</Button>
+        </div>
+      )}
+
+      {/* ── Upcoming ── */}
+      {!loading && !error && tab === 0 && (
+        upcoming.length === 0 ? (
+          <EmptyState text="No sessions found." sub="Book a professional or start a peer mock — it will show up here instantly." />
+        ) : (
+          <ul className="space-y-3">
+            {upcoming.map((s) => (
+              <Row key={s.key} item={s}>
+                <MetaTag variant="filled" className={s.needsPayment ? "text-warning" : statusTone(s.status)}>
+                  {s.needsPayment ? "Payment due" : (STATUS_LABEL[s.status] || s.status)}
+                </MetaTag>
+                <div className="flex gap-2">
+                  {s.kind === "request" && role !== "professional" && (
+                    <Button size="sm" variant="outline" onClick={() => cancelRequest(s.rawId)}>Cancel request</Button>
+                  )}
+                  {s.kind === "request" && role === "professional" && (
+                    <Link to="/requests"><Button size="sm" variant="outline">Respond →</Button></Link>
+                  )}
+                  {s.kind === "session" && s.needsPayment && (
+                    <Button size="sm" disabled={payingId === s.rawId} onClick={() => pay(s)}>
+                      {payingId === s.rawId ? "Processing…" : `Pay ₹${Math.round((s.amountPaise || 0) / 100).toLocaleString()} →`}
+                    </Button>
+                  )}
+                  {s.kind === "session" && s.joinable && (
+                    <Link to={`/interview/room/${s.rawId}`} state={{ sessionId: s.rawId }}><Button size="sm">Join →</Button></Link>
+                  )}
+                </div>
+              </Row>
+            ))}
+          </ul>
+        )
+      )}
+
+      {/* ── Past ── */}
+      {!loading && !error && tab === 1 && (
+        <>
+          {past.length === 0 ? (
+            <EmptyState text="No sessions found." sub="Completed sessions will appear here." />
+          ) : (
+            <ul className="space-y-3">
+              {past.map((s) => (
+                <Row key={s.key} item={s}>
+                  <MetaTag variant="filled" className="text-ink-2">Completed {s.endedAt ? fmtDate(s.endedAt) : ""}</MetaTag>
+                  <div className="flex gap-2">
+                    {s.type === "AI" && (
+                      <Link to={`/interview/ai/report/${s.rawId}`}><Button size="sm" variant="outline">View report →</Button></Link>
+                    )}
+                    {s.type === "PROFESSIONAL" && role !== "professional" && !reviewedIds.has(s.rawId) && (
+                      <Button size="sm" variant="outline" onClick={() => { setReviewFor(s.rawId); setReviewRating(5); setReviewBody(""); }}>
+                        Rate & review
+                      </Button>
+                    )}
+                    {s.type === "PROFESSIONAL" && reviewedIds.has(s.rawId) && (
+                      <MetaTag className="text-success">Reviewed ✓</MetaTag>
+                    )}
+                  </div>
+                </Row>
+              ))}
+            </ul>
+          )}
+
+          {/* Inline review form */}
+          {reviewFor != null && (
+            <div className="mt-6 rounded-2xl border border-line bg-bg-elevated p-6">
+              <p className="eyebrow text-ink-3 mb-3">Rate this session</p>
+              <div className="flex items-center gap-1">
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <button key={n} onClick={() => setReviewRating(n)} className={cn("text-[22px] transition-colors", n <= reviewRating ? "text-warning" : "text-ink-4 hover:text-ink-2")} aria-label={`${n} star`}>★</button>
+                ))}
+                <span className="ml-2 text-[13px] text-ink-2">{reviewRating}/5</span>
+              </div>
+              <textarea
+                value={reviewBody}
+                onChange={(e) => setReviewBody(e.target.value)}
+                maxLength={2000}
+                placeholder="What went well? What could be better? (optional)"
+                className="mt-4 w-full rounded-xl border border-line bg-bg p-3 text-[13.5px] text-ink focus:outline-none focus:border-line-strong"
+                rows={3}
+              />
+              <div className="mt-4 flex gap-2">
+                <Button size="sm" onClick={submitReview}>Submit review</Button>
+                <Button size="sm" variant="ghost" onClick={() => setReviewFor(null)}>Cancel</Button>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+
+      {/* ── Cancelled ── */}
+      {!loading && !error && tab === 2 && (
+        cancelled.length === 0 ? (
+          <EmptyState text="No sessions found." sub="Cancelled, declined and expired sessions will appear here." />
+        ) : (
+          <ul className="space-y-3">
+            {cancelled.map((s) => (
+              <Row key={s.key} item={s} danger>
+                <div className="text-right">
+                  <MetaTag variant="filled" className="text-danger">{STATUS_LABEL[s.status] || s.status}</MetaTag>
+                  <p className="mt-1 text-[12px] text-ink-3">{cancelReason(s)}</p>
+                </div>
+              </Row>
+            ))}
+          </ul>
+        )
+      )}
+    </AppShell>
+  );
+};

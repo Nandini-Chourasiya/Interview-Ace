@@ -27,6 +27,8 @@ public class CorsConfig {
         patterns.add("http://localhost:*");
         patterns.add("http://127.0.0.1:*");
         patterns.add("http://192.168.*:*");
+        // Vercel deployments (production + preview URLs both end in .vercel.app).
+        patterns.add("https://*.vercel.app");
         if (allowedOriginsRaw != null) {
             for (String s : allowedOriginsRaw.split("[,\\s]+")) {
                 if (!s.isBlank()) patterns.add(s.trim());

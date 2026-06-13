@@ -153,10 +153,10 @@ CREATE TABLE ai_report (
     confidence_score INT NOT NULL,
     structure_score INT NOT NULL,
     summary VARCHAR(4000) NOT NULL,
-    strengths_json CLOB,
-    weaknesses_json CLOB,
-    roadmap_json CLOB,
-    questions_json CLOB,
+    strengths_json TEXT,
+    weaknesses_json TEXT,
+    roadmap_json TEXT,
+    questions_json TEXT,
     generated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 

@@ -169,10 +169,13 @@ export const Leaderboard = () => {
         <>
           {/* Podium */}
           {top3.length === 3 && (
-            <section className="mb-10 grid grid-cols-3 items-end gap-3 lg:gap-6">
-              <PodiumCard rank={2} row={top3[1]} height="160px" />
-              <PodiumCard rank={1} row={top3[0]} height="200px" featured />
-              <PodiumCard rank={3} row={top3[2]} height="130px" />
+            <section className="relative mb-10 overflow-hidden rounded-3xl border border-line bg-gradient-to-b from-bg-tinted/50 to-bg-elevated px-3 pt-8 pb-0 sm:px-6 lg:px-10">
+              <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-brand-emerald/40 to-transparent" />
+              <div className="grid grid-cols-3 items-end gap-2 sm:gap-4 lg:gap-6">
+                <PodiumCard rank={2} row={top3[1]} height={132} />
+                <PodiumCard rank={1} row={top3[0]} height={184} featured />
+                <PodiumCard rank={3} row={top3[2]} height={104} />
+              </div>
             </section>
           )}
 
@@ -285,21 +288,46 @@ const PodiumCard = ({ rank, row, height, featured }) => {
   if (!row) return null;
   const medal = rank === 1 ? "🥇" : rank === 2 ? "🥈" : "🥉";
   const delay = rank === 1 ? 240 : rank === 2 ? 80 : 380;
+  const ringColor = rank === 1 ? "#d6f33d" : rank === 2 ? "#b8a3ff" : "#ffb59a";
   return (
     <div className="group flex flex-col items-center" style={{ animation: `podiumRise 760ms cubic-bezier(0.25,1,0.5,1) ${delay}ms both` }}>
       <div className="flex flex-col items-center transition-transform duration-300 group-hover:-translate-y-1">
-        <span className="text-[28px] mb-1" style={{ animation: `medalSpin 900ms cubic-bezier(0.25,1,0.5,1) ${delay + 200}ms both` }}>{medal}</span>
-        <Avatar initials={row.initials} src={row.avatarUrl} color={row.color} size={featured ? "lg" : "md"} />
-        <p className={cn("mt-3 text-center font-medium text-ink", featured ? "text-[15px]" : "text-[13px]")}>{row.name}</p>
-        <p className="eyebrow text-ink-3">Lv {row.level} · {row.interviews} sessions</p>
+        {/* Crown for #1, medal otherwise */}
+        <span
+          className={cn("mb-1.5", featured ? "text-[26px] sm:text-[30px]" : "text-[20px] sm:text-[24px]")}
+          style={{ animation: `medalSpin 900ms cubic-bezier(0.25,1,0.5,1) ${delay + 200}ms both` }}
+        >
+          {featured ? "👑" : medal}
+        </span>
+        {/* Avatar with a rank-tinted ring */}
+        <div
+          className="relative rounded-full p-[2.5px] transition-shadow duration-300"
+          style={{ background: ringColor, boxShadow: featured ? `0 0 0 4px ${ringColor}22` : "none" }}
+        >
+          <div className="rounded-full bg-bg p-[2px]">
+            <Avatar initials={row.initials} src={row.avatarUrl} color={row.color} size={featured ? "xl" : "lg"} />
+          </div>
+          <span className={cn(
+            "absolute -bottom-1 left-1/2 -translate-x-1/2 flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-bold text-bg shadow",
+            featured ? "h-7 w-7 text-[12px]" : ""
+          )} style={{ background: ringColor }}>{rank}</span>
+        </div>
+        <p className={cn("mt-3.5 max-w-[110px] truncate text-center font-medium text-ink", featured ? "text-[14px] sm:text-[15px]" : "text-[12.5px] sm:text-[13px]")}>{row.name}</p>
+        <p className="eyebrow text-ink-3 text-center">Lv {row.level} · {row.interviews} sessions</p>
       </div>
+      {/* Pedestal */}
       <div className={cn(
-        "mt-4 w-full rounded-t-2xl border-t-2 flex flex-col items-center justify-center text-center overflow-hidden relative transition-all duration-300 group-hover:shadow-[0_20px_40px_-25px_rgba(0,0,0,0.3)]",
-        featured ? "border-ink bg-ink/[0.06]" : "border-line bg-bg-elevated"
-      )} style={{ height }}>
-        {featured && <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-ink to-transparent" />}
-        <span className={cn("display tabular-nums", featured ? "text-[60px] text-ink" : "text-[44px] text-ink-3")}>{rank}</span>
-        <span className="eyebrow text-ink-3 mt-1">{row.xp.toLocaleString()} XP</span>
+        "mt-3.5 w-full rounded-t-2xl border-x border-t flex flex-col items-center justify-center text-center overflow-hidden relative transition-all duration-300",
+        featured
+          ? "border-brand-emerald/40 bg-gradient-to-b from-brand-emerald/15 to-brand-emerald/[0.03] group-hover:shadow-[0_20px_45px_-25px_var(--color-brand-emerald)]"
+          : "border-line bg-gradient-to-b from-bg-tinted/60 to-bg-elevated group-hover:shadow-[0_18px_40px_-28px_rgba(0,0,0,0.4)]"
+      )} style={{ height: `clamp(${Math.round(height * 0.62)}px, ${height / 4}vw, ${height}px)` }}>
+        {featured && <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-brand-emerald to-transparent" />}
+        <span className={cn("display tabular-nums leading-none", featured ? "text-[40px] sm:text-[58px] text-ink" : "text-[30px] sm:text-[42px] text-ink-3")}>{rank}</span>
+        <span className={cn(
+          "mt-2 rounded-full px-2.5 py-0.5 font-mono tabular-nums",
+          featured ? "bg-brand-emerald/20 text-[12px] text-ink" : "bg-bg-tinted text-[10.5px] text-ink-2"
+        )}>{row.xp.toLocaleString()} XP</span>
       </div>
     </div>
   );

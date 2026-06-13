@@ -28,6 +28,7 @@ const fmtRel = (iso) => {
 
 const mapPost = (p) => ({
   id: p.id,
+  authorId: p.authorId,
   author: p.authorName || "Member",
   authorAvatarUrl: p.authorAvatarUrl,
   initials: initialsOf(p.authorName),
@@ -184,6 +185,22 @@ export const Community = () => {
     }
   };
 
+  // Delete one of your own posts. The backend enforces ownership; we optimistically
+  // drop it from the list and restore on failure.
+  const deletePost = async (post) => {
+    if (!window.confirm("Delete this post? This can't be undone.")) return;
+    const prev = posts;
+    setPosts((arr) => arr.filter((p) => p.id !== post.id));
+    setThreads(({ [post.id]: _removed, ...rest }) => rest);
+    try {
+      await api.del(`/api/posts/${post.id}`);
+      toast.info("Post deleted.");
+    } catch (e) {
+      setPosts(prev);
+      toast.error(`Couldn't delete: ${e.message || "try again"}`);
+    }
+  };
+
   const myName = user?.name || "You";
   const myInitials = initialsOf(user?.name);
 
@@ -311,6 +328,12 @@ export const Community = () => {
                       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M4 12v8a2 2 0 002 2h12a2 2 0 002-2v-8M16 6l-4-4-4 4M12 2v13"/></svg>
                       Share
                     </button>
+                    {user?.id != null && p.authorId === user.id && (
+                      <button onClick={() => deletePost(p)} aria-label="Delete post" className="flex items-center gap-1.5 text-ink-3 transition-colors hover:text-danger">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18M8 6V4a2 2 0 012-2h4a2 2 0 012 2v2m2 0v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6"/><path d="M10 11v6M14 11v6"/></svg>
+                        Delete
+                      </button>
+                    )}
                   </footer>
 
                   {/* Inline comment thread */}

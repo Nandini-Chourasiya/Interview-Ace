@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0a0a0a" />
+
+    <!-- Security Headers (via meta — server-side headers preferred in production) -->
+    <meta http-equiv="X-Content-Type-Options" content="nosniff" />
+    <meta http-equiv="X-Frame-Options" content="DENY" />
+    <meta http-equiv="Referrer-Policy" content="strict-origin-when-cross-origin" />
+    <meta http-equiv="Permissions-Policy" content="camera=(self), microphone=(self), geolocation=()" />
+    <!-- CSP: allow Google OAuth, Fontshare fonts, jsDelivr (face-api), GitHub raw (face-api models) -->
+    <meta http-equiv="Content-Security-Policy" content="
+      default-src 'self';
+      script-src 'self' 'unsafe-inline' 'unsafe-eval' https://accounts.google.com https://apis.google.com https://cdn.jsdelivr.net https://raw.githubusercontent.com;
+      style-src 'self' 'unsafe-inline' https://api.fontshare.com;
+      font-src 'self' https://api.fontshare.com;
+      img-src 'self' data: blob: https:;
+      connect-src 'self' http://localhost:8080 ws://localhost:8080 https://*.interviewace.in wss://*.interviewace.in https://accounts.google.com https://raw.githubusercontent.com;
+      frame-src https://accounts.google.com;
+      worker-src blob:;
+      media-src blob: https:;
+    " />
+
+    <!-- Primary Meta -->
+    <title>InterviewAce — Practice smarter. Land the job.</title>
+    <meta name="description" content="InterviewAce is the mock interview platform for developers. Practice with AI (GPT-4o), book 500+ verified senior engineers, or match anonymously with peers. Get scored, improve fast, land the job." />
+    <meta name="keywords" content="mock interview, AI interview, interview practice, technical interview, system design, DSA, coding interview, FAANG prep, developer interview" />
+    <meta name="author" content="InterviewAce" />
+    <meta name="robots" content="index, follow" />
+
+    <!-- Canonical -->
+    <link rel="canonical" href="https://interviewace.in/" />
+
+    <!-- Open Graph -->
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://interviewace.in/" />
+    <meta property="og:title" content="InterviewAce — Practice smarter. Land the job." />
+    <meta property="og:description" content="Mock interviews with AI, real senior engineers, and anonymous peers — with feedback sharp enough to actually change how you answer. Trusted by 24,000+ developers." />
+    <!-- Use PNG for broadest social platform support (WhatsApp, iMessage, Telegram) -->
+    <!-- Before deploy: run `npm run generate:og` to convert og-image.svg → og-image.png -->
+    <meta property="og:image" content="https://interviewace.in/og-image.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:site_name" content="InterviewAce" />
+    <meta property="og:locale" content="en_IN" />
+
+    <!-- Twitter Card -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:site" content="@interviewace" />
+    <meta name="twitter:title" content="InterviewAce — Practice smarter. Land the job." />
+    <meta name="twitter:description" content="Mock interviews with AI, real senior engineers, and anonymous peers — with feedback sharp enough to actually change how you answer." />
+    <meta name="twitter:image" content="https://interviewace.in/og-image.png" />
+
+    <!-- Favicon -->
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+
+    <!-- Fonts — Fontshare CDN with dns-prefetch for faster connection -->
+    <!-- Production recommendation: self-host WOFF2 files to eliminate this CDN dependency -->
+    <link rel="preconnect" href="https://api.fontshare.com" crossorigin />
+    <link rel="dns-prefetch" href="https://api.fontshare.com" />
+    <!-- Load fonts non-blocking with font-display:swap fallback in CSS -->
+    <link
+      rel="preload"
+      as="style"
+      href="https://api.fontshare.com/v2/css?f[]=general-sans@400,500,600,700&f[]=jetbrains-mono@400,500&f[]=gambarino@400&display=swap"
+    />
+    <link
+      href="https://api.fontshare.com/v2/css?f[]=general-sans@400,500,600,700&f[]=jetbrains-mono@400,500&f[]=gambarino@400&display=swap"
+      rel="stylesheet"
+      media="print"
+      onload="this.media='all'"
+    />
+    <!-- Fallback for JS-disabled environments -->
+    <noscript>
+      <link
+        href="https://api.fontshare.com/v2/css?f[]=general-sans@400,500,600,700&f[]=jetbrains-mono@400,500&f[]=gambarino@400&display=swap"
+        rel="stylesheet"
+      />
+    </noscript>
+
+    <!-- JSON-LD Structured Data -->
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "WebApplication",
+      "name": "InterviewAce",
+      "url": "https://interviewace.in",
+      "description": "Mock interview platform for developers — AI interviews, real engineers, anonymous peer matching.",
+      "applicationCategory": "EducationApplication",
+      "operatingSystem": "Web",
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "INR"
+      }
+    }
+    </script>
+
+    <!-- Theme init (no FOUC) -->
+    <script>
+      (function () {
+        const stored = localStorage.getItem("theme");
+        const theme = stored === "dark" || stored === "light" ? stored : "light";
+        document.documentElement.dataset.theme = theme;
+      })();
+    </script>
+  </head>
+  <body>
+    <!-- Skip to main content for accessibility -->
+    <a href="#main-content" class="skip-link">Skip to main content</a>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>

@@ -69,8 +69,12 @@ export const Leaderboard = () => {
     return () => { cancelled = true; };
   }, [domain, period, reloadKey]);
 
-  const top3 = rows.slice(0, 3);
-  const rest = rows.slice(3);
+  // The podium only makes sense with a full top-3. With fewer ranked users we
+  // skip the podium and list everyone in the table instead — otherwise rows 1–3
+  // (which are only ever shown in the podium) would disappear entirely.
+  const hasPodium = rows.length >= 3;
+  const top3 = hasPodium ? rows.slice(0, 3) : [];
+  const rest = hasPodium ? rows.slice(3) : rows;
 
   // Real badges from /api/me/badges
   const [BADGES, setBadgesState] = useState([]);

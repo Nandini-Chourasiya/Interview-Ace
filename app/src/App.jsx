@@ -1,0 +1,143 @@
+import { Suspense, lazy } from "react";
+import { Routes, Route, useLocation } from "react-router-dom";
+import { GoogleOAuthProvider } from "@react-oauth/google";
+import { useScrollReveal } from "@/hooks/useScrollReveal";
+import { useLenis } from "@/hooks/useLenis";
+import { Cursor } from "@/components/ui/Cursor";
+import { ScrollProgress } from "@/components/ui/ScrollProgress";
+import { ToastContainer } from "@/components/ui/Toast";
+import { ConfirmProvider } from "@/components/ui/Modal";
+import { AuthProvider } from "@/lib/auth";
+import { ErrorBoundary } from "@/lib/ErrorBoundary";
+import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
+
+const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || "";
+
+// ─── Lazy-loaded pages ────────────────────────────────────────────────────────
+// Public
+const Landing             = lazy(() => import("@/pages/Landing").then(m => ({ default: m.Landing })));
+const Login               = lazy(() => import("@/pages/Login").then(m => ({ default: m.Login })));
+const Signup              = lazy(() => import("@/pages/Signup").then(m => ({ default: m.Signup })));
+const ForgotPassword      = lazy(() => import("@/pages/ForgotPassword").then(m => ({ default: m.ForgotPassword })));
+const ResetPassword       = lazy(() => import("@/pages/ResetPassword").then(m => ({ default: m.ResetPassword })));
+const NotFound            = lazy(() => import("@/pages/NotFound").then(m => ({ default: m.NotFound })));
+const LegalPage           = lazy(() => import("@/pages/LegalPage").then(m => ({ default: m.LegalPage })));
+const Waitlist            = lazy(() => import("@/pages/Waitlist").then(m => ({ default: m.Waitlist })));
+const VerifyEmail         = lazy(() => import("@/pages/VerifyEmail").then(m => ({ default: m.VerifyEmail })));
+
+// Onboarding (semi-public — user just signed up but has no role yet)
+const DeveloperOnboarding    = lazy(() => import("@/pages/DeveloperOnboarding").then(m => ({ default: m.DeveloperOnboarding })));
+const ProfessionalOnboarding = lazy(() => import("@/pages/ProfessionalOnboarding").then(m => ({ default: m.ProfessionalOnboarding })));
+
+// Protected — developer
+const DeveloperDashboard = lazy(() => import("@/pages/DeveloperDashboard").then(m => ({ default: m.DeveloperDashboard })));
+const AISetup            = lazy(() => import("@/pages/AISetup").then(m => ({ default: m.AISetup })));
+const AIRoom             = lazy(() => import("@/pages/AIRoom").then(m => ({ default: m.AIRoom })));
+const AIReport           = lazy(() => import("@/pages/AIReport").then(m => ({ default: m.AIReport })));
+const StrangerMatch      = lazy(() => import("@/pages/StrangerMatch").then(m => ({ default: m.StrangerMatch })));
+
+// Protected — professional
+const ProfessionalDashboard = lazy(() => import("@/pages/ProfessionalDashboard").then(m => ({ default: m.ProfessionalDashboard })));
+const Requests           = lazy(() => import("@/pages/Requests").then(m => ({ default: m.Requests })));
+const Schedule           = lazy(() => import("@/pages/Schedule").then(m => ({ default: m.Schedule })));
+const Earnings           = lazy(() => import("@/pages/Earnings").then(m => ({ default: m.Earnings })));
+
+// Protected — shared
+const LiveRoom           = lazy(() => import("@/pages/LiveRoom").then(m => ({ default: m.LiveRoom })));
+const Professionals      = lazy(() => import("@/pages/Professionals").then(m => ({ default: m.Professionals })));
+const BookingFlow        = lazy(() => import("@/pages/BookingFlow").then(m => ({ default: m.BookingFlow })));
+const Profile            = lazy(() => import("@/pages/Profile").then(m => ({ default: m.Profile })));
+const Community          = lazy(() => import("@/pages/Community").then(m => ({ default: m.Community })));
+const Leaderboard        = lazy(() => import("@/pages/Leaderboard").then(m => ({ default: m.Leaderboard })));
+const Sessions           = lazy(() => import("@/pages/Sessions").then(m => ({ default: m.Sessions })));
+const Settings           = lazy(() => import("@/pages/Settings").then(m => ({ default: m.Settings })));
+const GDRooms            = lazy(() => import("@/pages/GDRooms").then(m => ({ default: m.GDRooms })));
+const GDRoom             = lazy(() => import("@/pages/GDRoom").then(m => ({ default: m.GDRoom })));
+
+// ─── Route-level loading fallback ─────────────────────────────────────────────
+const PageLoader = () => (
+  <div className="flex min-h-screen items-center justify-center bg-bg">
+    <div className="flex flex-col items-center gap-4">
+      <div className="h-8 w-8 animate-spin rounded-full border-2 border-line border-t-ink" />
+      <p className="eyebrow text-ink-3">Loading…</p>
+    </div>
+  </div>
+);
+
+// Shorthand wrappers
+const P = ({ children, role }) => <ProtectedRoute requiredRole={role}>{children}</ProtectedRoute>;
+
+export default function App() {
+  const location = useLocation();
+  useScrollReveal(location.pathname);
+  useLenis();
+
+  const tree = (
+    <AuthProvider>
+      <ScrollProgress />
+      <Cursor />
+      <ToastContainer />
+      <ConfirmProvider>
+        <ErrorBoundary>
+          <div key={location.pathname} className="route-transition">
+            <Suspense fallback={<PageLoader />}>
+              <Routes location={location}>
+                {/* ── Public ─────────────────────────────────────────────── */}
+                <Route path="/"                    element={<Landing />} />
+                <Route path="/login"               element={<Login />} />
+                <Route path="/signup"              element={<Signup />} />
+                <Route path="/forgot-password"     element={<ForgotPassword />} />
+                <Route path="/reset-password"      element={<ResetPassword />} />
+                <Route path="/waitlist"            element={<Waitlist />} />
+                <Route path="/verify-email"        element={<VerifyEmail />} />
+
+                {/* ── Onboarding (needs to be post-signup, no strict role guard) */}
+                <Route path="/onboarding/developer"     element={<P><DeveloperOnboarding /></P>} />
+                <Route path="/onboarding/professional"  element={<P><ProfessionalOnboarding /></P>} />
+
+                {/* ── Developer ──────────────────────────────────────────── */}
+                <Route path="/dashboard/developer"      element={<P role="DEVELOPER"><DeveloperDashboard /></P>} />
+                <Route path="/interview/ai"             element={<P><AISetup /></P>} />
+                <Route path="/interview/ai/room/:sessionId"    element={<P><AIRoom /></P>} />
+                <Route path="/interview/ai/report/:sessionId"  element={<P><AIReport /></P>} />
+                <Route path="/interview/stranger"       element={<P><StrangerMatch /></P>} />
+
+                {/* ── Professional ───────────────────────────────────────── */}
+                <Route path="/dashboard/professional"   element={<P role="PROFESSIONAL"><ProfessionalDashboard /></P>} />
+                <Route path="/requests"                 element={<P role="PROFESSIONAL"><Requests /></P>} />
+                <Route path="/schedule"                 element={<P role="PROFESSIONAL"><Schedule /></P>} />
+                <Route path="/earnings"                 element={<P role="PROFESSIONAL"><Earnings /></P>} />
+
+                {/* ── Shared protected ───────────────────────────────────── */}
+                <Route path="/interview/room/:roomCode" element={<P><LiveRoom /></P>} />
+                <Route path="/professionals"            element={<P><Professionals /></P>} />
+                <Route path="/book/:proId"              element={<P><BookingFlow /></P>} />
+                <Route path="/profile/:userId"          element={<P><Profile /></P>} />
+                <Route path="/profile/me"              element={<P><Profile /></P>} />
+                <Route path="/community"               element={<P><Community /></P>} />
+                <Route path="/leaderboard"             element={<P><Leaderboard /></P>} />
+                <Route path="/sessions"               element={<P><Sessions /></P>} />
+                <Route path="/settings"               element={<P><Settings /></P>} />
+                <Route path="/gd/rooms"               element={<P><GDRooms /></P>} />
+                <Route path="/gd/room/:roomId"        element={<P><GDRoom /></P>} />
+
+                {/* ── Legal ──────────────────────────────────────────────── */}
+                <Route path="/privacy"     element={<LegalPage />} />
+                <Route path="/terms"       element={<LegalPage />} />
+                <Route path="/cookies"     element={<LegalPage />} />
+                <Route path="/disclosures" element={<LegalPage />} />
+
+                {/* ── 404 ────────────────────────────────────────────────── */}
+                <Route path="*" element={<NotFound />} />
+              </Routes>
+            </Suspense>
+          </div>
+        </ErrorBoundary>
+      </ConfirmProvider>
+    </AuthProvider>
+  );
+
+  return GOOGLE_CLIENT_ID
+    ? <GoogleOAuthProvider clientId={GOOGLE_CLIENT_ID}>{tree}</GoogleOAuthProvider>
+    : tree;
+}

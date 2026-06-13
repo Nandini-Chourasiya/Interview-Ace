@@ -1,0 +1,445 @@
+import { useState, useEffect, useRef } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Logo } from "@/components/ui/Logo";
+import { Avatar } from "@/components/ui/Avatar";
+import { ThemeToggle } from "@/components/ui/ThemeToggle";
+import { MetaTag } from "@/components/ui/MetaTag";
+import { cn } from "@/lib/cn";
+import { useRole } from "@/hooks/useRole";
+import { api } from "@/lib/api";
+import { subscribe } from "@/lib/stomp";
+import { useAuth } from "@/lib/auth";
+
+const relTime = (iso) => {
+  if (!iso) return "—";
+  const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+  if (m < 1) return "just now";
+  if (m < 60) return `${m}m ago`;
+  if (m < 1440) return `${Math.round(m / 60)}h ago`;
+  return `${Math.round(m / 1440)}d ago`;
+};
+
+const DEV_NAV = [
+  { label: "Dashboard", to: "/dashboard/developer", icon: "home" },
+  { label: "AI Interview", to: "/interview/ai", icon: "spark" },
+  { label: "Stranger Match", to: "/interview/stranger", icon: "users" },
+  { label: "GD Rooms", to: "/gd/rooms", icon: "discuss" },
+  { label: "Professionals", to: "/professionals", icon: "briefcase" },
+  { label: "My Sessions", to: "/sessions", icon: "calendar" },
+  { label: "Community", to: "/community", icon: "message" },
+  { label: "Leaderboard", to: "/leaderboard", icon: "trophy" },
+];
+
+const PRO_NAV = [
+  { label: "Dashboard", to: "/dashboard/professional", icon: "home" },
+  { label: "Requests", to: "/requests", icon: "inbox", badgeKey: "requests" },
+  { label: "My Sessions", to: "/sessions", icon: "calendar" },
+  { label: "Schedule", to: "/schedule", icon: "clock" },
+  { label: "Earnings", to: "/earnings", icon: "wallet" },
+  { label: "Community", to: "/community", icon: "message" },
+  { label: "My Profile", to: "/profile/me", icon: "user" },
+];
+
+const Icon = ({ name, size = 17 }) => {
+  const props = { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "1.6", strokeLinecap: "round", strokeLinejoin: "round" };
+  switch (name) {
+    case "home": return <svg {...props}><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><path d="M9 22V12h6v10"/></svg>;
+    case "spark": return <svg {...props}><path d="M12 2v6m0 8v6M4.93 4.93l4.24 4.24m5.66 5.66l4.24 4.24M2 12h6m8 0h6M4.93 19.07l4.24-4.24m5.66-5.66l4.24-4.24"/></svg>;
+    case "users": return <svg {...props}><path d="M17 21v-2a4 4 0 00-4-4H5a4 4 0 00-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 00-3-3.87"/><path d="M16 3.13a4 4 0 010 7.75"/></svg>;
+    case "briefcase": return <svg {...props}><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 00-2-2h-4a2 2 0 00-2 2v16"/></svg>;
+    case "calendar": return <svg {...props}><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>;
+    case "message": return <svg {...props}><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>;
+    case "discuss": return <svg {...props}><path d="M17 8h2a2 2 0 012 2v6a2 2 0 01-2 2h-2v4l-4-4H9a1.994 1.994 0 01-1.414-.586"/><path d="M15 4H5a2 2 0 00-2 2v6a2 2 0 002 2h2v4l4-4h4a2 2 0 002-2V6a2 2 0 00-2-2z"/></svg>;
+    case "trophy": return <svg {...props}><path d="M6 9H4.5a2.5 2.5 0 010-5H6m12 5h1.5a2.5 2.5 0 000-5H18m-12 0v6a6 6 0 0012 0V4M9 22h6M12 17v5"/></svg>;
+    case "target": return <svg {...props}><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>;
+    case "inbox": return <svg {...props}><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11L2 12v6a2 2 0 002 2h16a2 2 0 002-2v-6l-3.45-6.89A2 2 0 0016.76 4H7.24a2 2 0 00-1.79 1.11z"/></svg>;
+    case "clock": return <svg {...props}><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>;
+    case "wallet": return <svg {...props}><path d="M20 12V8H6a2 2 0 010-4h12v4"/><path d="M4 6v12c0 1.1.9 2 2 2h14v-4"/><path d="M18 12a2 2 0 000 4h4v-4z"/></svg>;
+    case "user": return <svg {...props}><path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>;
+    case "search": return <svg {...props}><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>;
+    case "bell": return <svg {...props}><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg>;
+    case "settings": return <svg {...props}><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06a1.65 1.65 0 001.82.33h0a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51h0a1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82v0a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>;
+    case "logout": return <svg {...props}><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><path d="M16 17l5-5-5-5M21 12H9"/></svg>;
+    default: return <svg {...props}><circle cx="12" cy="12" r="10"/></svg>;
+  }
+};
+
+export const AppShell = ({ children, role: roleProp, title, subtitle, action }) => {
+  const storedRole = useRole();
+  const { logout, user: authUser } = useAuth();
+  const role = roleProp || (authUser?.role ? authUser.role.toLowerCase() : storedRole);
+  const nav = role === "professional" ? PRO_NAV : DEV_NAV;
+
+  const initialsOf = (n) => {
+    if (!n) return "??";
+    const parts = n.trim().split(/\s+/);
+    return parts.length === 1
+      ? parts[0].slice(0, 2).toUpperCase()
+      : (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+  };
+  const user = {
+    name: authUser?.name || (role === "professional" ? "Professional" : "Developer"),
+    initials: initialsOf(authUser?.name),
+    subline: role === "professional"
+      ? (authUser?.professional?.headline
+          ? `${authUser.professional.headline}${authUser.professional.company ? " · " + authUser.professional.company : ""}`
+          : "Professional")
+      : `Developer${authUser?.developer?.level ? " · Lv " + authUser.developer.level : ""}`,
+    color: "#d6f33d",
+    avatarUrl: authUser?.avatarUrl,
+  };
+  const location = useLocation();
+  const navTo = useNavigate();
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const navListRef = useRef(null);
+  const [indicator, setIndicator] = useState({ top: 0, height: 0 });
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [hoveredPro, setHoveredPro] = useState(null);
+  const [notifs, setNotifs] = useState([]);
+  const [searchHits, setSearchHits] = useState({ professionals: [], posts: [], topics: [] });
+  const [pendingRequests, setPendingRequests] = useState(0);
+  const popRef = useRef(null);
+  const unreadCount = notifs.filter((n) => n.unread).length;
+  const badgeCounts = { requests: pendingRequests };
+
+  // Professionals: live count of incoming (pending) session requests for the nav badge
+  useEffect(() => {
+    if (role !== "professional") return;
+    let cancelled = false;
+    api.get("/api/sessions/requests/incoming?size=50")
+      .then((res) => {
+        if (cancelled) return;
+        const pending = (res.content || []).filter((r) => r.status === "PENDING").length;
+        setPendingRequests(pending);
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [role]);
+
+  // Fetch notifications + subscribe to real-time push
+  useEffect(() => {
+    let cancelled = false;
+    let unsub;
+    (async () => {
+      try {
+        const res = await api.get("/api/notifications?size=15");
+        if (cancelled) return;
+        setNotifs((res.content || []).map((n) => ({
+          id: n.id, type: n.type?.toLowerCase() || "system",
+          title: n.title, body: n.body,
+          time: relTime(n.createdAt), unread: n.unread, url: n.url,
+        })));
+        unsub = await subscribe("/user/queue/notifications", (dto) => {
+          setNotifs((arr) => [{
+            id: dto.id, type: dto.type?.toLowerCase() || "system",
+            title: dto.title, body: dto.body,
+            time: "just now", unread: dto.unread !== false, url: dto.url,
+          }, ...arr].slice(0, 30));
+        });
+      } catch (e) { /* offline-mode */ }
+    })();
+    return () => { cancelled = true; unsub?.(); };
+  }, []);
+
+  // Live search debounced
+  useEffect(() => {
+    if (!query || !query.trim()) { setSearchHits({ professionals: [], posts: [], topics: [] }); return; }
+    const t = setTimeout(async () => {
+      try {
+        const res = await api.get(`/api/search?q=${encodeURIComponent(query)}`);
+        setSearchHits({
+          professionals: res.professionals || [],
+          posts: res.posts || [],
+          topics: res.topics || [],
+        });
+      } catch {}
+    }, 220);
+    return () => clearTimeout(t);
+  }, [query]);
+
+  const doLogout = async () => {
+    await logout();
+    navTo("/login");
+  };
+
+  useEffect(() => {
+    const onClick = (e) => {
+      if (popRef.current && !popRef.current.contains(e.target)) {
+        setSearchOpen(false);
+        setNotifOpen(false);
+      }
+    };
+    const onKey = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === "k") { e.preventDefault(); setSearchOpen(true); setNotifOpen(false); }
+      if (e.key === "Escape") { setSearchOpen(false); setNotifOpen(false); }
+    };
+    document.addEventListener("mousedown", onClick);
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("mousedown", onClick); document.removeEventListener("keydown", onKey); };
+  }, []);
+
+  useEffect(() => {
+    const list = navListRef.current;
+    if (!list) return;
+    const active = list.querySelector("[data-active='true']");
+    if (!active) {
+      setIndicator((s) => ({ ...s, height: 0 }));
+      return;
+    }
+    const listRect = list.getBoundingClientRect();
+    const activeRect = active.getBoundingClientRect();
+    setIndicator({
+      top: activeRect.top - listRect.top + activeRect.height * 0.2,
+      height: activeRect.height * 0.6,
+    });
+  }, [location.pathname, role]);
+
+  const searchResults = (searchHits.professionals || []).map((h) => ({
+    id: h.id,
+    name: h.title,
+    initials: (h.title || "?").split(/\s+/).map(s => s[0]).slice(0, 2).join("").toUpperCase(),
+    headline: h.subtitle || "",
+    color: "#d6f33d",
+    skills: [],
+  }));
+
+  return (
+    <div className="flex h-screen overflow-hidden bg-bg">
+      {/* Sidebar */}
+      <aside
+        id="app-sidebar"
+        aria-label="Main navigation"
+        className={cn(
+          "fixed inset-y-0 left-0 z-40 flex w-[260px] flex-col border-r border-line bg-bg transition-transform duration-280 lg:translate-x-0",
+          mobileOpen ? "translate-x-0" : "-translate-x-full"
+        )}
+      >
+        <div className="flex h-[72px] items-center justify-between border-b border-line px-5">
+          <Link to="/" className="flex items-center"><Logo size="md" /></Link>
+          <button
+            className="pill flex h-11 w-11 items-center justify-center border border-line text-ink-3 lg:hidden"
+            onClick={() => setMobileOpen(false)}
+            aria-label="Close navigation menu"
+          >
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+              <path d="M18 6L6 18M6 6l12 12"/>
+            </svg>
+          </button>
+        </div>
+
+        <nav className="flex-1 overflow-y-auto px-3 py-5">
+          <MetaTag className="px-3 mb-3 block">Main</MetaTag>
+          <ul ref={navListRef} className="relative space-y-0.5">
+            <span
+              className="nav-indicator"
+              style={{
+                top: indicator.top,
+                height: indicator.height,
+                opacity: indicator.height ? 1 : 0,
+                transform: "translateX(-12px)",
+              }}
+            />
+            {nav.map((item) => {
+              const active = location.pathname === item.to || location.pathname.startsWith(item.to + "/");
+              return (
+                <li key={item.to}>
+                  <Link
+                    to={item.to}
+                    onClick={() => setMobileOpen(false)}
+                    data-active={active ? "true" : undefined}
+                    className={cn(
+                      "group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-[13.5px] transition-all duration-200",
+                      active ? "bg-bg-tinted text-ink font-medium" : "text-ink-2 hover:bg-bg-tinted/50 hover:text-ink"
+                    )}
+                  >
+                    <Icon name={item.icon} />
+                    <span className="flex-1">{item.label}</span>
+                    {(() => {
+                      const count = item.badgeKey ? badgeCounts[item.badgeKey] : item.badge;
+                      return count > 0 ? (
+                        <span className="pill bg-danger px-2 py-0.5 font-mono text-[10px] text-white">{count}</span>
+                      ) : null;
+                    })()}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+
+          <MetaTag className="px-3 mb-3 mt-7 block">Account</MetaTag>
+          <ul className="space-y-0.5">
+            <li><Link to="/settings" className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-[13.5px] text-ink-2 hover:bg-bg-tinted/50 hover:text-ink"><Icon name="settings" /><span>Settings</span></Link></li>
+            <li><button onClick={doLogout} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[13.5px] text-ink-2 hover:bg-bg-tinted/50 hover:text-ink"><Icon name="logout" /><span>Sign out</span></button></li>
+          </ul>
+        </nav>
+
+        <div className="border-t border-line p-3">
+          <Link to="/profile/me" className="flex items-center gap-3 rounded-xl px-2 py-2 hover:bg-bg-tinted/50 transition-colors">
+            <Avatar initials={user.initials} color={user.color} size="md" online />
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[13px] font-medium text-ink">{user.name}</p>
+              <p className="truncate text-[11.5px] text-ink-3">{user.subline}</p>
+            </div>
+            <ThemeToggle />
+          </Link>
+        </div>
+      </aside>
+
+      {mobileOpen && <div className="fixed inset-0 z-30 bg-black/40 backdrop-blur-sm lg:hidden" onClick={() => setMobileOpen(false)} />}
+
+      {/* Main */}
+      <div className="flex flex-col flex-1 min-w-0 overflow-y-auto lg:pl-[260px]">
+        {/* ── Email verification banner ─────────────────────────────────── */}
+        {authUser && authUser.emailVerified === false && (
+          <div
+            role="alert"
+            className="flex items-center justify-between gap-4 border-b border-warning/30 bg-warning/10 px-5 py-3 text-[13px] text-warning"
+          >
+            <span>
+              ⚠ <strong>Verify your email</strong> — check your inbox for a link from InterviewAce.
+              Some features are restricted until verified.
+            </span>
+            <button
+              onClick={async () => {
+                try { await api.post("/api/auth/resend-verification"); }
+                catch {}
+              }}
+              className="eyebrow text-warning underline underline-offset-4 hover:opacity-80 shrink-0 whitespace-nowrap"
+            >
+              Resend email
+            </button>
+          </div>
+        )}
+
+        <header className="sticky top-0 z-20 border-b border-line bg-bg/85 backdrop-blur-xl shrink-0">
+          <div className="flex h-[72px] items-center gap-4 px-5 lg:px-10">
+            <button
+              className="pill flex h-11 w-11 items-center justify-center border border-line text-ink lg:hidden"
+              onClick={() => setMobileOpen(true)}
+              aria-label="Open navigation menu"
+              aria-expanded={mobileOpen}
+              aria-controls="app-sidebar"
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+            </button>
+            <div className="flex-1">
+              {title && title.trim() && <h1 className="text-[18px] font-medium text-ink leading-tight">{title}</h1>}
+              {subtitle && subtitle.trim() && <p className="text-[12.5px] text-ink-3">{subtitle}</p>}
+            </div>
+            <div className="hidden items-center gap-2 lg:flex relative" ref={popRef}>
+              <button onClick={() => { setSearchOpen((v) => !v); setNotifOpen(false); }} className="pill flex h-9 items-center gap-2 border border-line bg-bg-elevated px-3 text-[12.5px] text-ink-3 hover:border-line-strong transition-colors w-[240px] justify-start">
+                <Icon name="search" size={14} />
+                <span>Search anything…</span>
+                <span className="ml-auto eyebrow rounded bg-bg-tinted px-1.5 py-0.5 text-ink-4">⌘K</span>
+              </button>
+              <button onClick={() => { setNotifOpen((v) => !v); setSearchOpen(false); }} className="pill relative flex h-9 w-9 items-center justify-center border border-line text-ink-2 hover:border-line-strong" aria-label="Notifications">
+                <Icon name="bell" size={15} />
+                {unreadCount > 0 && <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-danger anim-pulse-dot" />}
+              </button>
+
+              {searchOpen && (
+                <div className="absolute right-0 top-12 z-30 w-[420px] rounded-2xl border border-line bg-bg-elevated shadow-[0_30px_60px_-20px_rgba(0,0,0,0.25)] overflow-hidden">
+                  <div className="flex items-center gap-2 border-b border-line px-4 py-3">
+                    <Icon name="search" size={15} />
+                    <input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search people, skills, sessions…" className="flex-1 bg-transparent text-[13.5px] text-ink placeholder:text-ink-4 focus:outline-none" />
+                    <span className="eyebrow rounded bg-bg-tinted px-1.5 py-0.5 text-ink-4">ESC</span>
+                  </div>
+                  <div className="max-h-[360px] overflow-y-auto p-2">
+                    <p className="eyebrow text-ink-3 px-3 py-2">{query ? "Professionals" : "Suggested"}</p>
+                    {searchResults.length === 0 ? (
+                      <p className="px-3 py-6 text-center text-[13px] text-ink-3">No matches.</p>
+                    ) : searchResults.map((p) => (
+                      <Link
+                        key={p.id}
+                        to={`/profile/${p.id}`}
+                        onClick={() => setSearchOpen(false)}
+                        onMouseEnter={() => setHoveredPro(p)}
+                        onMouseLeave={() => setHoveredPro(null)}
+                        className="flex items-center gap-3 rounded-xl px-3 py-2.5 hover:bg-bg-tinted/60 transition-colors"
+                      >
+                        <Avatar initials={p.initials} color={p.color} size="sm" />
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-[13.5px] text-ink">{p.name}</p>
+                          <p className="truncate text-[11.5px] text-ink-3">{p.headline}</p>
+                        </div>
+                        <span className="eyebrow text-ink-4">→</span>
+                      </Link>
+                    ))}
+                    <div className="my-2 h-px bg-line" />
+                    <p className="eyebrow text-ink-3 px-3 py-2">Quick links</p>
+                    {[
+                      { to: "/interview/ai", label: "Start AI interview" },
+                      { to: "/professionals", label: "Browse professionals" },
+                      { to: "/leaderboard", label: "Leaderboard" },
+                      { to: "/community", label: "Community" },
+                    ].map((q) => (
+                      <Link key={q.to} to={q.to} onClick={() => setSearchOpen(false)} className="block rounded-xl px-3 py-2 text-[13px] text-ink-2 hover:bg-bg-tinted/60 hover:text-ink">{q.label}</Link>
+                    ))}
+                  </div>
+                  {hoveredPro && (
+                    <div className="absolute right-[428px] top-0 w-[260px] rounded-2xl border border-line bg-bg-elevated p-4 shadow-[0_24px_60px_-25px_rgba(0,0,0,0.35)] anim-fade-up pointer-events-none">
+                      <div className="flex items-center gap-3">
+                        <Avatar initials={hoveredPro.initials} color={hoveredPro.color} size="lg" online={hoveredPro.online} />
+                        <div className="min-w-0">
+                          <p className="truncate text-[14px] font-medium text-ink">{hoveredPro.name}</p>
+                          <p className="truncate text-[11.5px] text-ink-3">{hoveredPro.headline}</p>
+                        </div>
+                      </div>
+                      <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+                        <div><p className="display text-[14px]">{hoveredPro.rating}</p><p className="eyebrow text-ink-4">rating</p></div>
+                        <div><p className="display text-[14px]">{hoveredPro.reviews}</p><p className="eyebrow text-ink-4">sessions</p></div>
+                        <div><p className="display text-[14px]">₹{hoveredPro.rate}</p><p className="eyebrow text-ink-4">/ hr</p></div>
+                      </div>
+                      <div className="mt-3 flex flex-wrap gap-1">
+                        {hoveredPro.skills.slice(0, 3).map((s) => (
+                          <span key={s} className="pill bg-bg-tinted px-2 py-0.5 text-[10.5px] text-ink-2">{s}</span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {notifOpen && (
+                <div className="absolute right-0 top-12 z-30 w-[380px] rounded-2xl border border-line bg-bg-elevated shadow-[0_30px_60px_-20px_rgba(0,0,0,0.25)] overflow-hidden">
+                  <div className="flex items-center justify-between border-b border-line px-4 py-3">
+                    <p className="text-[14px] font-medium text-ink">Notifications {unreadCount > 0 && <span className="ml-1 pill bg-brand-emerald/15 px-1.5 py-0.5 text-[10px] text-brand-emerald">{unreadCount}</span>}</p>
+                    <button
+                      onClick={async () => { try { await api.put("/api/notifications/read-all"); } catch {} setNotifs((arr) => arr.map((n) => ({ ...n, unread: false }))); }}
+                      className="eyebrow text-ink-3 hover:text-ink disabled:opacity-40"
+                      disabled={unreadCount === 0}
+                    >Mark all read</button>
+                  </div>
+                  <ul className="max-h-[420px] overflow-y-auto divide-y divide-line">
+                    {notifs.map((n, i) => (
+                      <li
+                        key={i}
+                        onClick={async () => { try { await api.put(`/api/notifications/${n.id}/read`); } catch {} setNotifs((arr) => arr.map((x, j) => j === i ? { ...x, unread: false } : x)); if (n.url) navTo(n.url); }}
+                        className="cursor-pointer flex items-start gap-3 px-4 py-3 hover:bg-bg-tinted/40 transition-colors"
+                      >
+                        <span className={cn("mt-1.5 h-2 w-2 shrink-0 rounded-full transition-colors", n.unread ? "bg-brand-emerald" : "bg-line")} />
+                        <div className="min-w-0 flex-1">
+                          <p className={cn("text-[13px] leading-[1.45]", n.unread ? "font-medium text-ink" : "text-ink-2")}>{n.title}</p>
+                          <p className="text-[12px] text-ink-3">{n.body}</p>
+                          <p className="mt-0.5 eyebrow text-ink-4">{n.time}</p>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="border-t border-line px-4 py-2.5 text-center">
+                    <button onClick={() => { setNotifOpen(false); navTo("/sessions"); }} className="eyebrow text-ink-3 hover:text-ink">View all activity →</button>
+                  </div>
+                </div>
+              )}
+            </div>
+            {action}
+          </div>
+        </header>
+
+        <main className="px-5 py-6 lg:px-10 lg:py-10">{children}</main>
+      </div>
+    </div>
+  );
+};

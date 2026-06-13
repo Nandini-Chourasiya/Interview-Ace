@@ -1,0 +1,268 @@
+import { useState, useEffect } from "react";
+import { AppShell } from "@/components/layout/AppShell";
+import { Avatar } from "@/components/ui/Avatar";
+import { Button } from "@/components/ui/Button";
+import { Chip } from "@/components/ui/ChipSelect";
+import { cn } from "@/lib/cn";
+import { api } from "@/lib/api";
+
+const DOMAINS = ["Overall", "DSA", "System Design", "Frontend", "Backend", "ML", "Product", "Mobile", "Security"];
+const PERIODS = [
+  { label: "This week", value: "week" },
+  { label: "This month", value: "month" },
+  { label: "All time", value: "all" },
+];
+
+const COLORS = ["#d6f33d", "#178a5a", "#b8a3ff", "#ffb59a", "#e9f97a", "#ff8676", "#15163b"];
+const colorFor = (id) => COLORS[(Number(id) || 0) % COLORS.length];
+const initialsOf = (n) => {
+  if (!n) return "??";
+  const p = n.trim().split(/\s+/);
+  return p.length === 1 ? p[0].slice(0, 2).toUpperCase() : (p[0][0] + p[p.length - 1][0]).toUpperCase();
+};
+
+const mapEntry = (e) => ({
+  rank: e.rank,
+  userId: e.userId,
+  name: e.name,
+  avatarUrl: e.avatarUrl,
+  initials: initialsOf(e.name),
+  level: e.level || 1,
+  xp: e.xp || 0,
+  interviews: e.totalSessions || 0,
+  streak: e.streakDays || 0,
+  domain: e.domain || "—",
+  color: colorFor(e.userId),
+  self: e.self,
+});
+
+export const Leaderboard = () => {
+  const [domain, setDomain] = useState("Overall");
+  const [period, setPeriod] = useState("all");
+  const [rows, setRows] = useState([]);
+  const [me, setMe] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [reloadKey, setReloadKey] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    (async () => {
+      try {
+        const params = new URLSearchParams({ limit: "50" });
+        if (domain !== "Overall") params.set("domain", domain);
+        if (period !== "all") params.set("period", period);
+        const res = await api.get(`/api/leaderboard?${params}`);
+        if (cancelled) return;
+        const top = (res.top || []).map(mapEntry);
+        setRows(top);
+        // The viewer's row: either inside the top list or returned separately.
+        setMe(top.find((r) => r.self) || (res.me ? mapEntry(res.me) : null));
+        setError(null);
+      } catch (e) {
+        if (!cancelled) { setRows([]); setMe(null); setError(e.message || "Couldn't load the leaderboard."); }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [domain, period, reloadKey]);
+
+  const top3 = rows.slice(0, 3);
+  const rest = rows.slice(3);
+
+  // Real badges from /api/me/badges
+  const [BADGES, setBadgesState] = useState([]);
+  useEffect(() => {
+    let cancelled = false;
+    api.get("/api/me/badges")
+      .then((b) => { if (!cancelled) setBadgesState(b || []); })
+      .catch(() => { if (!cancelled) setBadgesState([]); });
+    return () => { cancelled = true; };
+  }, []);
+
+  return (
+    <AppShell title="Leaderboard" subtitle="Honest rankings. No pay-to-rank.">
+      {/* Filters */}
+      <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
+        <div className="flex flex-wrap gap-1.5">
+          {DOMAINS.map((d) => (
+            <Chip key={d} active={domain === d} onClick={() => setDomain(d)} className="!text-[11.5px] !py-1">{d}</Chip>
+          ))}
+        </div>
+        <div className="flex items-center gap-1">
+          {PERIODS.map((p) => (
+            <button key={p.value} onClick={() => setPeriod(p.value)} className={cn("eyebrow rounded-full px-3 py-1.5 transition-colors", period === p.value ? "bg-bg-tinted text-ink" : "text-ink-3 hover:text-ink")}>{p.label}</button>
+          ))}
+        </div>
+      </div>
+
+      {/* Loading */}
+      {loading && (
+        <ul className="space-y-3">
+          {[0, 1, 2, 3].map((i) => (
+            <li key={i} className="flex animate-pulse items-center gap-4 rounded-2xl border border-line bg-bg-elevated p-5">
+              <div className="h-8 w-8 rounded-full bg-bg-tinted" />
+              <div className="h-4 w-1/3 rounded bg-bg-tinted" />
+              <div className="ml-auto h-4 w-16 rounded bg-bg-tinted" />
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {/* Error */}
+      {!loading && error && (
+        <div className="rounded-2xl border border-line bg-bg-elevated p-10 text-center">
+          <p className="text-[15px] font-medium text-ink">Couldn&rsquo;t load the leaderboard</p>
+          <p className="mt-1 text-[13px] text-ink-3">{error}</p>
+          <Button size="sm" className="mt-5" onClick={() => setReloadKey((k) => k + 1)}>Try again</Button>
+        </div>
+      )}
+
+      {/* Empty */}
+      {!loading && !error && rows.length === 0 && (
+        <div className="rounded-2xl border border-dashed border-line p-12 text-center">
+          <p className="text-[15px] font-medium text-ink">No ranked users yet.</p>
+          <p className="mt-1 text-[13px] text-ink-3">
+            {period === "all"
+              ? "Only users who have earned XP from real sessions are ranked."
+              : `No XP has been earned ${period === "week" ? "this week" : "this month"} yet — complete a session to claim the top spot.`}
+          </p>
+        </div>
+      )}
+
+      {!loading && !error && rows.length > 0 && (
+        <>
+          {/* Podium */}
+          {top3.length === 3 && (
+            <section className="mb-10 grid grid-cols-3 items-end gap-3 lg:gap-6">
+              <PodiumCard rank={2} row={top3[1]} height="160px" />
+              <PodiumCard rank={1} row={top3[0]} height="200px" featured />
+              <PodiumCard rank={3} row={top3[2]} height="130px" />
+            </section>
+          )}
+
+          {/* My standing */}
+          {me && (
+            <div className="mb-6 rounded-2xl border border-ink/20 bg-ink/[0.03] p-5">
+              <div className="flex items-center gap-5">
+                <div className="display text-[32px] tabular-nums text-ink w-14">#{me.rank}</div>
+                <Avatar initials={me.initials} src={me.avatarUrl} color={me.color} size="md" />
+                <div className="flex-1">
+                  <p className="text-[14px] font-medium text-ink">{me.name} <span className="eyebrow text-success ml-1">YOU</span></p>
+                  <p className="eyebrow text-ink-3">Lv {me.level} · {me.xp.toLocaleString()} XP · {me.interviews} sessions</p>
+                </div>
+                <div className="hidden lg:block text-right">
+                  <p className="display text-[24px] text-ink tabular-nums">{me.streak}</p>
+                  <p className="eyebrow text-ink-3">day streak</p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 gap-8 lg:grid-cols-[1fr_320px]">
+            {/* Table */}
+            <section>
+              <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-bg-elevated">
+                <li className="grid grid-cols-[40px_1fr_60px_60px] items-center gap-4 px-5 py-3 lg:grid-cols-[40px_1fr_80px_80px_80px]">
+                  <span className="eyebrow text-ink-3">#</span>
+                  <span className="eyebrow text-ink-3">User</span>
+                  <span className="eyebrow text-ink-3 hidden lg:block">Sessions</span>
+                  <span className="eyebrow text-ink-3">XP</span>
+                  <span className="eyebrow text-ink-3">Streak</span>
+                </li>
+                {rest.map((r) => (
+                  <li key={r.userId} className={cn(
+                    "group grid grid-cols-[40px_1fr_60px_60px] items-center gap-4 px-5 py-4 transition-all duration-220 hover:bg-bg-tinted/40 lg:grid-cols-[40px_1fr_80px_80px_80px] relative",
+                    r.self && "bg-brand-emerald/[0.05]"
+                  )}>
+                    <span className={cn("absolute left-0 top-1/2 -translate-y-1/2 h-6 w-0.5 rounded-r transition-all duration-220", r.self ? "bg-brand-emerald" : "bg-transparent group-hover:bg-ink/40")} />
+                    <span className="display text-[18px] text-ink-3 tabular-nums">{r.rank}</span>
+                    <div className="flex items-center gap-3 min-w-0">
+                      <Avatar initials={r.initials} src={r.avatarUrl} color={r.color} size="sm" />
+                      <div className="min-w-0">
+                        <p className="flex items-center gap-1.5 truncate text-[13.5px] text-ink">
+                          {r.name}
+                          {r.self && <span className="eyebrow text-success ml-1">YOU</span>}
+                        </p>
+                        <p className="truncate eyebrow text-ink-4">Lv {r.level} · {r.domain}</p>
+                      </div>
+                    </div>
+                    <span className="hidden lg:block text-[13px] text-ink-2 tabular-nums">{r.interviews}</span>
+                    <span className="font-mono text-[12px] text-ink-2 tabular-nums">{r.xp.toLocaleString()}</span>
+                    <span className="display text-[16px] text-ink tabular-nums">{r.streak}<span className="eyebrow text-ink-4 ml-1">d</span></span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+
+            {/* Badges */}
+            <aside className="space-y-6 lg:sticky lg:top-24 lg:self-start">
+              <div className="rounded-2xl border border-line bg-bg-elevated p-5">
+                <div className="flex items-center justify-between">
+                  <p className="eyebrow text-ink-3">Your badges</p>
+                  <span className="eyebrow text-ink-3">{BADGES.filter((b) => b.earned).length}/{BADGES.length}</span>
+                </div>
+                {BADGES.length === 0 ? (
+                  <p className="mt-4 text-[12.5px] text-ink-3">Badges unlock automatically as you practice.</p>
+                ) : (
+                  <ul className="mt-5 grid grid-cols-3 gap-3">
+                    {BADGES.map((b, i) => (
+                      <li
+                        key={b.name}
+                        className={cn(
+                          "badge-pop group flex flex-col items-center gap-2 rounded-xl border p-3 text-center transition-all duration-300 hover:-translate-y-0.5",
+                          b.earned ? "border-line bg-bg hover:border-line-strong" : "border-line border-dashed bg-bg-tinted opacity-50"
+                        )}
+                        style={{ animationDelay: `${i * 60}ms` }}
+                        title={b.desc}
+                      >
+                        <span className="flex h-10 w-10 items-center justify-center rounded-full text-[20px] transition-transform duration-300 group-hover:scale-110" style={{ background: b.earned ? (b.color || "#d6f33d") + "33" : "var(--bg-tinted)" }}>{b.icon}</span>
+                        <span className="eyebrow text-ink leading-tight text-center">{b.name}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <div className="rounded-2xl border border-line bg-bg-tinted p-5">
+                <p className="eyebrow text-ink-3">How ranking works</p>
+                <ul className="mt-3 space-y-2 text-[12.5px] leading-[1.55] text-ink-2">
+                  <li>· XP is earned from completed AI interviews, peer mocks and GD rooms.</li>
+                  <li>· All-time ranks use your lifetime XP; week/month ranks count only XP earned in that window.</li>
+                  <li>· Domain boards rank developers whose primary domain matches.</li>
+                  <li>· XP is awarded server-side only — it can&rsquo;t be edited from the client.</li>
+                </ul>
+              </div>
+            </aside>
+          </div>
+        </>
+      )}
+    </AppShell>
+  );
+};
+
+const PodiumCard = ({ rank, row, height, featured }) => {
+  if (!row) return null;
+  const medal = rank === 1 ? "🥇" : rank === 2 ? "🥈" : "🥉";
+  const delay = rank === 1 ? 240 : rank === 2 ? 80 : 380;
+  return (
+    <div className="group flex flex-col items-center" style={{ animation: `podiumRise 760ms cubic-bezier(0.25,1,0.5,1) ${delay}ms both` }}>
+      <div className="flex flex-col items-center transition-transform duration-300 group-hover:-translate-y-1">
+        <span className="text-[28px] mb-1" style={{ animation: `medalSpin 900ms cubic-bezier(0.25,1,0.5,1) ${delay + 200}ms both` }}>{medal}</span>
+        <Avatar initials={row.initials} src={row.avatarUrl} color={row.color} size={featured ? "lg" : "md"} />
+        <p className={cn("mt-3 text-center font-medium text-ink", featured ? "text-[15px]" : "text-[13px]")}>{row.name}</p>
+        <p className="eyebrow text-ink-3">Lv {row.level} · {row.interviews} sessions</p>
+      </div>
+      <div className={cn(
+        "mt-4 w-full rounded-t-2xl border-t-2 flex flex-col items-center justify-center text-center overflow-hidden relative transition-all duration-300 group-hover:shadow-[0_20px_40px_-25px_rgba(0,0,0,0.3)]",
+        featured ? "border-ink bg-ink/[0.06]" : "border-line bg-bg-elevated"
+      )} style={{ height }}>
+        {featured && <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-ink to-transparent" />}
+        <span className={cn("display tabular-nums", featured ? "text-[60px] text-ink" : "text-[44px] text-ink-3")}>{rank}</span>
+        <span className="eyebrow text-ink-3 mt-1">{row.xp.toLocaleString()} XP</span>
+      </div>
+    </div>
+  );
+};

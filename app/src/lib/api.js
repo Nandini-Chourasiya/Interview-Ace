@@ -92,11 +92,24 @@ async function doFetch(path, opts = {}, { retry = true } = {}) {
   let access = tokenStore.access;
   if (access && !headers.Authorization) headers.Authorization = `Bearer ${access}`;
 
+  // The backend may be a free-tier instance that sleeps when idle; the first
+  // request after idle can fail (or its CORS preflight hits a cold-start page)
+  // while it wakes (~30-60s). Retry network failures with backoff so the call
+  // self-heals instead of surfacing a scary "Network error" on the first hit.
   let res;
-  try {
-    res = await fetch(url, { ...opts, headers });
-  } catch (e) {
-    throw new ApiError(0, "Network error — is the backend running?", e.message);
+  const NET_RETRY_DELAYS = [3000, 5000, 8000, 10000, 12000]; // ~38s total
+  let netAttempt = 0;
+  while (true) {
+    try {
+      res = await fetch(url, { ...opts, headers });
+      break;
+    } catch (e) {
+      if (netAttempt >= NET_RETRY_DELAYS.length) {
+        throw new ApiError(0, "Couldn't reach the server — it may be waking up. Please try again in a moment.", e.message);
+      }
+      await new Promise((r) => setTimeout(r, NET_RETRY_DELAYS[netAttempt]));
+      netAttempt++;
+    }
   }
 
   // Retry on 401/403/503 — the backend surfaces an unauthenticated access-denied

@@ -1,5 +1,4 @@
 import { PillNav } from "@/components/ui/PillNav";
-import { StickyCard } from "@/components/ui/StickyCard";
 import { FloatingOrbs } from "@/components/ui/FloatingOrbs";
 import { Hero } from "@/components/landing/Hero";
 import { TagsMarquee } from "@/components/landing/TagsMarquee";
@@ -36,7 +35,6 @@ export const Landing = () => {
       <FAQ />
       <CTA />
       <Footer />
-      <StickyCard />
     </main>
   );
 };

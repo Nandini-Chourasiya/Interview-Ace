@@ -35,3 +35,5 @@ npm-debug.log*
 _frames/
 # standalone early mockup (the real app lives in app/)
 InterviewAce.html
+# superseded prototype frontend (the real app lives in app/src/)
+/src/

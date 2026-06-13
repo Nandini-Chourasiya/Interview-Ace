@@ -6,7 +6,9 @@ import { Chip } from "@/components/ui/ChipSelect";
 import { cn } from "@/lib/cn";
 import { api } from "@/lib/api";
 
-const DOMAINS = ["Overall", "DSA", "System Design", "Frontend", "Backend", "ML", "Product", "Mobile", "Security"];
+// These must match the domain values stored on developer profiles (set during
+// onboarding) — otherwise the exact-match backend filter returns nothing.
+const DOMAINS = ["Overall", "Frontend", "Backend", "Full-stack", "Mobile", "DevOps", "ML/AI", "Data", "Systems", "Security"];
 const PERIODS = [
   { label: "This week", value: "week" },
   { label: "This month", value: "month" },

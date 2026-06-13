@@ -1,0 +1,38 @@
+spring:
+  datasource:
+    url: jdbc:h2:file:./data/dev;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;AUTO_SERVER=TRUE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+  jpa:
+    database-platform: org.hibernate.dialect.H2Dialect
+    show-sql: false
+    hibernate:
+      ddl-auto: validate
+  h2:
+    console:
+      enabled: true
+      path: /h2-console
+
+logging:
+  level:
+    root: INFO
+    com.interviewace: DEBUG
+    org.springframework.security: INFO
+
+interviewace:
+  jwt:
+    # Dev-only placeholder. Overridden by JWT_SECRET in every real environment.
+    secret: ${JWT_SECRET:dev-only-secret-please-override-this-with-a-base64-encoded-256bit-key-aaaaaaaaaaaaaaaaaaaaaaaaaa}
+  google:
+    # OAuth client IDs are public (sent to the browser), so this is safe to keep,
+    # but env-driven for parity with prod.
+    client-id: ${GOOGLE_CLIENT_ID:238499688432-76ofd05m19e21u8ahds9coba19jv1erg.apps.googleusercontent.com}
+  ai:
+    provider: ${AI_PROVIDER:gemini}
+    gemini:
+      # SECRET — never commit. Set GEMINI_API_KEY in your local env (.env / shell).
+      # With no key set, the app falls back to MockAiProvider automatically.
+      api-key: ${GEMINI_API_KEY:}
+      model: gemini-2.5-flash
+      max-tokens: 4096

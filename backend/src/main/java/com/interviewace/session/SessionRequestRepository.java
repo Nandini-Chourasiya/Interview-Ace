@@ -1,0 +1,20 @@
+package com.interviewace.session;
+
+import com.interviewace.session.domain.RequestStatus;
+import com.interviewace.session.domain.SessionRequest;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.JpaRepository;
+
+import java.util.List;
+
+public interface SessionRequestRepository extends JpaRepository<SessionRequest, Long> {
+
+    Page<SessionRequest> findByDeveloperIdOrderByCreatedAtDesc(Long developerId, Pageable pageable);
+
+    Page<SessionRequest> findByProfessionalIdOrderByCreatedAtDesc(Long professionalId, Pageable pageable);
+
+    List<SessionRequest> findByProfessionalIdAndStatus(Long professionalId, RequestStatus status);
+
+    long countByProfessionalIdAndStatus(Long professionalId, RequestStatus status);
+}

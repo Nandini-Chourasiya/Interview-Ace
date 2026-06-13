@@ -1,0 +1,24 @@
+package com.interviewace.session.dto;
+
+import java.math.BigDecimal;
+import java.util.Set;
+
+public record ProfessionalDetailDto(
+    Long id,
+    String name,
+    String avatarUrl,
+    String headline,
+    String bio,
+    String company,
+    String domain,
+    Integer experienceYears,
+    Integer hourlyRatePaise,
+    BigDecimal rating,
+    Integer reviewCount,
+    Integer responseRatePct,
+    Integer avgResponseMin,
+    boolean verified,
+    boolean available,
+    Set<String> skills,
+    Set<String> languages
+) {}

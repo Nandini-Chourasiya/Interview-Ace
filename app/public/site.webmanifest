@@ -1,0 +1,13 @@
+{
+  "name": "InterviewAce",
+  "short_name": "InterviewAce",
+  "description": "Practice smarter. Land the job.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0a0a0a",
+  "theme_color": "#d6f33d",
+  "icons": [
+    { "src": "/favicon-32.png", "sizes": "32x32", "type": "image/png" },
+    { "src": "/apple-touch-icon.png", "sizes": "180x180", "type": "image/png" }
+  ]
+}

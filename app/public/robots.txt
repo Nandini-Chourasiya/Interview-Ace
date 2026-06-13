@@ -1,0 +1,14 @@
+User-agent: *
+Allow: /
+Disallow: /dashboard/
+Disallow: /interview/
+Disallow: /settings
+Disallow: /onboarding/
+Disallow: /profile/me
+Disallow: /verify-email
+Disallow: /reset-password
+
+Sitemap: https://interviewace.in/sitemap.xml
+
+# Crawl-delay for courtesy
+Crawl-delay: 2

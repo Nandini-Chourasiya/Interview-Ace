@@ -1,0 +1,3 @@
+PNG_PLACEHOLDER - Replace with actual 1200x630 PNG export of og-image.svg before deployment.
+Run: npx sharp-cli convert public/og-image.svg -o public/og-image.png --width 1200 --height 630
+Or use: https://og-image-generator.vercel.app or similar service.

@@ -35,21 +35,17 @@ public class AiReport {
     @Column(nullable = false, length = 4000)
     private String summary;
 
-    /** JSON-serialized list of strings. */
-    @Lob
-    @Column(name = "strengths_json", columnDefinition = "CLOB")
+    /** JSON-serialized list of strings. Stored as TEXT (portable across H2 + PostgreSQL). */
+    @Column(name = "strengths_json", columnDefinition = "text")
     private String strengthsJson;
 
-    @Lob
-    @Column(name = "weaknesses_json", columnDefinition = "CLOB")
+    @Column(name = "weaknesses_json", columnDefinition = "text")
     private String weaknessesJson;
 
-    @Lob
-    @Column(name = "roadmap_json", columnDefinition = "CLOB")
+    @Column(name = "roadmap_json", columnDefinition = "text")
     private String roadmapJson;
 
-    @Lob
-    @Column(name = "questions_json", columnDefinition = "CLOB")
+    @Column(name = "questions_json", columnDefinition = "text")
     private String questionsJson;
 
     @CreationTimestamp

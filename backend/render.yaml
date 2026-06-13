@@ -20,7 +20,9 @@ services:
       # ── Supabase PostgreSQL (set these in the Render dashboard) ──
       - key: DATABASE_URL            # jdbc:postgresql://db.<ref>.supabase.co:5432/postgres?sslmode=require
         sync: false
-      - key: DATABASE_USERNAME       # postgres
+      # MUST be the pooler form postgres.<project-ref> (e.g. postgres.abcdxyz),
+      # NOT plain "postgres" — the Supabase pooler needs the ref to find your DB.
+      - key: DATABASE_USERNAME
         sync: false
       - key: DATABASE_PASSWORD       # your Supabase DB password
         sync: false

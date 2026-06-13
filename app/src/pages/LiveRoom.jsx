@@ -1,0 +1,560 @@
+import { useState, useEffect, useRef, useMemo } from "react";
+import { useNavigate, useParams, useLocation } from "react-router-dom";
+import { cn } from "@/lib/cn";
+import { useConfirm } from "@/components/ui/Modal";
+import { toast } from "@/components/ui/Toast";
+import { api } from "@/lib/api";
+import { subscribe, publish, connectStomp } from "@/lib/stomp";
+import { useAuth } from "@/lib/auth";
+import { PeerMesh, getLocalMedia } from "@/lib/webrtc";
+
+const TABS = ["chat", "notes", "history"];
+const LANGS = ["JavaScript", "Python", "Java", "Go", "C++", "TypeScript"];
+
+const initialsOf = (n) => {
+  if (!n) return "??";
+  const p = n.trim().split(/\s+/);
+  return p.length === 1 ? p[0].slice(0, 2).toUpperCase() : (p[0][0] + p[p.length - 1][0]).toUpperCase();
+};
+
+// roomCode may arrive prefixed (e.g. "s123") — extract the numeric session id.
+const parseSessionId = (raw) => {
+  if (!raw) return null;
+  const m = String(raw).match(/\d+/);
+  return m ? Number(m[0]) : null;
+};
+
+export const LiveRoom = () => {
+  const { roomCode } = useParams();
+  const nav = useNavigate();
+  const location = useLocation();
+  const { user } = useAuth();
+  const confirmDialog = useConfirm();
+  // Opponent info passed from the match screen (stranger match) or booking flow.
+  const passedOpponent = location.state || {};
+  // Prefer the numeric session id passed via navigation state; fall back to
+  // parsing the URL (works only if the URL itself is the numeric id).
+  const sessionId = passedOpponent.sessionId || parseSessionId(roomCode);
+
+  const [elapsed, setElapsed] = useState(0);
+  const [view, setView] = useState("video");
+  const [mic, setMic] = useState(false);
+  const [cam, setCam] = useState(false);
+  const [tab, setTab] = useState("chat");
+  const [panelOpen, setPanelOpen] = useState(true);
+  const [code, setCode] = useState("// Shared coding pad — both participants see edits live.\n\nfunction solution() {\n  \n}\n");
+  const [language, setLanguage] = useState("JavaScript");
+  const [chat, setChat] = useState([]);
+  const [msg, setMsg] = useState("");
+  const [session, setSession] = useState(null);
+  const [localStream, setLocalStream] = useState(null);
+  const [remoteStream, setRemoteStream] = useState(null);
+  const [connError, setConnError] = useState(null);
+  const [acquiring, setAcquiring] = useState(false);
+  // Peer presence/camera state — lets the UI distinguish "hasn't joined yet"
+  // from "joined with camera off" (otherwise the peer with no camera leaves
+  // the other side on "Waiting…" forever, and a disabled camera shows as a
+  // black tile instead of an avatar).
+  const [peerConnected, setPeerConnected] = useState(false);
+  const [remoteCamOn, setRemoteCamOn] = useState(true);
+
+  const localStreamRef = useRef(null);
+  const counterpartIdRef = useRef(null);
+  const meshRef = useRef(null);
+  const chatEndRef = useRef(null);
+  const localVideoRef = useRef(null);
+  const remoteVideoRef = useRef(null);
+  const codeEchoRef = useRef(false); // suppress re-broadcast of inbound code
+
+  // ── Timer ──────────────────────────────────────────────────────────────────
+  useEffect(() => {
+    const id = setInterval(() => setElapsed((e) => e + 1), 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  // ── Join: load session, connect STOMP, set up chat + WebRTC + code sync ─────
+  useEffect(() => {
+    if (!sessionId) { setConnError("Invalid room."); return; }
+    let cancelled = false;
+    let unsubChat, unsubSignal, unsubCode;
+
+    (async () => {
+      try {
+        // Session detail (participant names / counterpart id)
+        const detail = await api.get(`/api/sessions/${sessionId}`).catch(() => null);
+        if (cancelled) return;
+        if (detail) setSession(detail);
+
+        // Optional media — don't block on denial
+        try {
+          const stream = await getLocalMedia({ video: true, audio: true });
+          if (cancelled) { stream.getTracks().forEach((t) => t.stop()); return; }
+          localStreamRef.current = stream;
+          setLocalStream(stream);
+          setCam(true); setMic(true);
+        } catch {
+          /* chat-only; buttons can request media later */
+        }
+
+        await connectStomp();
+        if (cancelled) return;
+
+        // Determine the counterpart user id for the 1-on-1 peer connection.
+        // Stranger sessions have NO professional — the other party is the
+        // developer or the strangerOpponent. Prefer the id passed from the match.
+        let counterpartId = passedOpponent.opponentUserId || null;
+        if (!counterpartId && detail) {
+          if (detail.developerId === user?.id) {
+            counterpartId = detail.strangerOpponentId || detail.professionalId;
+          } else if (detail.strangerOpponentId === user?.id || detail.professionalId === user?.id) {
+            counterpartId = detail.developerId;
+          } else {
+            counterpartId = detail.strangerOpponentId || detail.professionalId || detail.developerId;
+          }
+        }
+
+        counterpartIdRef.current = counterpartId;
+
+        // Exposed for live debugging/support (read-only inspection).
+        window.__mesh = meshRef.current = new PeerMesh({
+          selfId: user?.id,
+          localStream: localStreamRef.current,
+          sendSignal: async (toUserId, type, payload) =>
+            publish(`/app/sessions/${sessionId}/signal`, { type, toUserId, payload }),
+          onRemoteStream: (peerId, stream) => setRemoteStream(stream),
+          onPeerClose: () => { setRemoteStream(null); setPeerConnected(false); },
+          onPeerState: (peerId, state) => {
+            const connected = state === "connected";
+            setPeerConnected(connected);
+            // Tell the peer our camera state once the connection is live.
+            if (connected) sendCamState(!!localStreamRef.current?.getVideoTracks().some((t) => t.enabled));
+          },
+        });
+
+        unsubChat = await subscribe(`/topic/sessions/${sessionId}`, (m) => {
+          if (m.fromUserId === user?.id) return; // own messages are echoed locally
+          setChat((arr) => [...arr, { from: "remote", name: m.fromName, text: m.body, seq: `t-${m.sentAt}-${m.fromUserId}` }]);
+        });
+
+        unsubSignal = await subscribe(`/user/queue/sessions/${sessionId}/signal`, (sig) => {
+          if (sig?.type === "cam") { setRemoteCamOn(!!sig.payload?.on); return; }
+          meshRef.current?.handleSignal(sig);
+        });
+
+        unsubCode = await subscribe(`/topic/sessions/${sessionId}/code`, (payload) => {
+          if (payload.fromUserId === user?.id) return;
+          codeEchoRef.current = true; // mark inbound so onChange doesn't rebroadcast
+          setCode(payload.code ?? "");
+          if (payload.language) setLanguage(payload.language);
+        });
+
+        // We're the offerer toward the counterpart (lower id dials to avoid glare).
+        // The other peer may not have subscribed to its signal queue yet, so
+        // re-dial a few times until a remote stream arrives (handles join races).
+        if (counterpartId && user?.id && user.id < counterpartId) {
+          let attempts = 0;
+          const tryDial = () => {
+            if (cancelled || attempts >= 6) return;
+            const pc = meshRef.current?.peers?.get(counterpartId);
+            if (pc?.connectionState === "connected") return; // done
+            attempts += 1;
+            meshRef.current?.redial(counterpartId).catch(() => {});
+            setTimeout(tryDial, 2500);
+          };
+          tryDial();
+        }
+      } catch (e) {
+        if (!cancelled) setConnError(e.message || "Couldn't join the room.");
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      unsubChat?.(); unsubSignal?.(); unsubCode?.();
+      meshRef.current?.closeAll();
+      localStreamRef.current?.getTracks().forEach((t) => t.stop());
+    };
+  }, [sessionId, user?.id]);
+
+  // ── Session retry-poll ──────────────────────────────────────────────────────
+  // The first detail fetch can race the session's creation (the waiter navigates
+  // the instant the matcher fires). Without a retry the header stays
+  // "Connecting…" forever and — worse — we never learn the counterpart's id, so
+  // the WebRTC dial never happens. Retry until the session loads.
+  useEffect(() => {
+    if (!sessionId || session) return;
+    let stopped = false;
+    const id = setInterval(async () => {
+      try {
+        const d = await api.get(`/api/sessions/${sessionId}`);
+        if (!stopped && d) { setSession(d); setConnError(null); }
+      } catch (e) {
+        // 403/404 = this account is not a participant — say so instead of
+        // spinning on "Connecting…" forever.
+        if (!stopped && (e.status === 403 || e.status === 404)) {
+          setConnError("Couldn't load this session for your account — make sure you opened it from the window that got matched.");
+        }
+        /* other errors: transient — retry next tick */
+      }
+    }, 3000);
+    return () => { stopped = true; clearInterval(id); };
+  }, [sessionId, session]);
+
+  // ── Chat history poll ──────────────────────────────────────────────────────
+  // The server keeps the room's chat history (fed by both REST and STOMP
+  // sends). Rebuilding from it every 4s guarantees both sides converge even if
+  // a topic broadcast was missed; pending optimistic entries are preserved.
+  useEffect(() => {
+    if (!sessionId) return;
+    let stopped = false;
+    const tick = async () => {
+      try {
+        const entries = await api.get(`/api/sessions/${sessionId}/messages`);
+        if (stopped || !Array.isArray(entries)) return;
+        setChat((arr) => {
+          const canonical = entries.map((e) => ({
+            seq: e.seq,
+            from: e.fromUserId === user?.id ? "self" : "remote",
+            name: e.fromName,
+            text: e.body,
+          }));
+          // Keep optimistic sends the server hasn't confirmed yet
+          const pendingLeft = arr.filter(
+            (m) => m.pending && !canonical.some((c) => c.from === "self" && c.text === m.text)
+          );
+          return [...canonical, ...pendingLeft];
+        });
+      } catch { /* transient */ }
+    };
+    tick();
+    const id = setInterval(tick, 4000);
+    return () => { stopped = true; clearInterval(id); };
+  }, [sessionId, user?.id]);
+
+  // Once the session is known, ensure we're dialing the right peer. Perfect
+  // negotiation in PeerMesh makes it safe for BOTH sides to dial.
+  useEffect(() => {
+    if (!session || !user || !meshRef.current) return;
+    let cid = passedOpponent.opponentUserId || null;
+    if (!cid) {
+      cid = session.developerId === user.id
+        ? (session.strangerOpponentId || session.professionalId)
+        : session.developerId;
+    }
+    if (cid) counterpartIdRef.current = cid;
+    if (cid && !meshRef.current.peers.has(cid)) {
+      meshRef.current.dial(cid);
+    }
+  }, [session, user]);
+
+  // Attach streams to <video> elements. Include `cam`/`view` so the stream is
+  // re-attached when the <video> remounts (toggling camera or switching views),
+  // otherwise the freshly-mounted element stays black.
+  useEffect(() => {
+    if (localVideoRef.current && localStream && cam) {
+      localVideoRef.current.srcObject = localStream;
+      localVideoRef.current.play?.().catch(() => {});
+    }
+  }, [localStream, cam, view]);
+  useEffect(() => {
+    if (remoteVideoRef.current && remoteStream) {
+      remoteVideoRef.current.srcObject = remoteStream;
+      remoteVideoRef.current.play?.().catch(() => {});
+    }
+  }, [remoteStream, view, remoteCamOn]);
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [chat]);
+
+  const fmtTime = (s) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+
+  // ── Participants ─────────────────────────────────────────────────────────────
+  const counterpart = useMemo(() => {
+    // Prefer the opponent name passed from the match screen (stranger match) —
+    // for stranger sessions both users are developers, so the session fields
+    // don't identify the "other" person.
+    if (passedOpponent.opponentName) {
+      return {
+        name: passedOpponent.opponentName,
+        initials: initialsOf(passedOpponent.opponentName),
+        role: passedOpponent.isStranger ? "Peer" : "Interviewer",
+        avatarUrl: passedOpponent.opponentAvatarUrl,
+      };
+    }
+    if (!session || !user) return { name: "Connecting…", initials: "··", role: "" };
+    const iAmDev = session.developerId === user.id;
+    // Stranger sessions store the other party as strangerOpponent*
+    if (session.strangerOpponentId) {
+      const otherName = iAmDev ? session.strangerOpponentName : session.developerName;
+      return { name: otherName || "Peer", initials: initialsOf(otherName), role: "Peer" };
+    }
+    return iAmDev
+      ? { name: session.professionalName || "Interviewer", initials: initialsOf(session.professionalName), role: "Interviewer" }
+      : { name: session.developerName || "Candidate", initials: initialsOf(session.developerName), role: "Candidate" };
+  }, [session, user, passedOpponent]);
+
+  const myInitials = initialsOf(user?.name);
+
+  // ── Media acquisition (on-demand) ────────────────────────────────────────────
+  const acquireMedia = async ({ video = false, audio = false }) => {
+    setAcquiring(true);
+    try {
+      const fresh = await getLocalMedia({ video, audio });
+      const existing = localStreamRef.current;
+      let merged = fresh;
+      if (existing) {
+        merged = new MediaStream();
+        existing.getTracks().forEach((t) => {
+          const replacing = (t.kind === "video" && video) || (t.kind === "audio" && audio);
+          if (!replacing) merged.addTrack(t); else { try { t.stop(); } catch {} }
+        });
+        fresh.getTracks().forEach((t) => merged.addTrack(t));
+      }
+      localStreamRef.current = merged;
+      setLocalStream(merged);
+      await meshRef.current?.updateLocalStream?.(merged);
+      return merged;
+    } catch {
+      setConnError(video ? "Couldn't access camera. Check browser permissions." : "Couldn't access microphone. Check browser permissions.");
+      return null;
+    } finally {
+      setAcquiring(false);
+    }
+  };
+
+  const toggleMic = async () => {
+    const tracks = localStreamRef.current?.getAudioTracks() || [];
+    if (tracks.length === 0) { if (await acquireMedia({ audio: true })) setMic(true); return; }
+    const next = !mic; setMic(next); tracks.forEach((t) => { t.enabled = next; });
+  };
+  const toggleCam = async () => {
+    const tracks = localStreamRef.current?.getVideoTracks() || [];
+    if (tracks.length === 0) {
+      if (await acquireMedia({ video: true })) { setCam(true); sendCamState(true); }
+      return;
+    }
+    const next = !cam; setCam(next); tracks.forEach((t) => { t.enabled = next; });
+    sendCamState(next);
+  };
+
+  // Tell the counterpart whether our camera is on, over the existing WebRTC
+  // signaling channel — so their UI shows an avatar instead of a black tile.
+  const sendCamState = (on) => {
+    const to = counterpartIdRef.current;
+    if (!to || !sessionId) return;
+    publish(`/app/sessions/${sessionId}/signal`, { type: "cam", toUserId: to, payload: { on } }).catch(() => {});
+  };
+
+  // Send over REST — accepted by the server regardless of WebSocket health.
+  // The server broadcasts to the topic (instant for the peer) and stores it in
+  // history (the 4s poll delivers it even if the broadcast is missed).
+  const send = async () => {
+    const text = msg.trim();
+    if (!text) return;
+    setChat((c) => [...c, { from: "self", text, pending: true }]); // optimistic echo
+    setMsg("");
+    try {
+      const entry = await api.post(`/api/sessions/${sessionId}/messages`, { body: text });
+      setChat((c) => c.map((m) =>
+        m.pending && m.text === text
+          ? { seq: entry.seq, from: "self", name: entry.fromName, text: entry.body }
+          : m
+      ));
+    } catch (e) {
+      setChat((c) => c.filter((m) => !(m.pending && m.text === text)));
+      toast.error(`Message failed: ${e.message || "connection issue"}`);
+    }
+  };
+
+  const onCodeChange = (value) => {
+    setCode(value);
+    if (codeEchoRef.current) { codeEchoRef.current = false; return; } // inbound update — don't echo
+    publish(`/app/sessions/${sessionId}/code`, { code: value, language });
+  };
+
+  const leave = async () => {
+    const ok = await confirmDialog({
+      title: "Leave the interview?",
+      body: "You can rejoin if it's still active.",
+      confirmText: "Leave",
+      danger: true,
+    });
+    if (!ok) return;
+    toast.info("You left the room.");
+    nav(-1);
+  };
+
+  return (
+    <div className="flex h-screen flex-col bg-[#0a0a0a] text-white">
+      {/* Top bar */}
+      <header className="flex h-14 shrink-0 items-center justify-between border-b border-white/10 px-5">
+        <div className="flex items-center gap-4">
+          <span className="wordmark text-[18px]">INTERVIEWACE</span>
+          <span className="h-4 w-px bg-white/20" />
+          <div className="flex items-center gap-2">
+            <div className="h-7 w-7 rounded-full bg-brand-lime text-black text-[10px] font-mono flex items-center justify-center">{counterpart.initials}</div>
+            <span className="text-[12.5px]">{counterpart.name}</span>
+            {counterpart.role && <span className="eyebrow text-white/40">· {counterpart.role}</span>}
+          </div>
+        </div>
+        <div className="flex items-center gap-3">
+          <div className="hidden lg:flex pill items-center gap-2 border border-white/15 px-3 h-8">
+            <span className={cn("h-1.5 w-1.5 rounded-full", (remoteStream || peerConnected) ? "bg-brand-emerald animate-pulse" : "bg-white/30")} />
+            <span className="font-mono text-[12px]">{(remoteStream || peerConnected) ? "LIVE" : "WAITING"}</span>
+            <span className="font-mono text-[12px] tabular-nums">{fmtTime(elapsed)}</span>
+          </div>
+          <span className="eyebrow text-white/40 hidden lg:inline">Session {sessionId || "—"}</span>
+        </div>
+      </header>
+
+      {connError && (
+        <div className="border-b border-warning/30 bg-warning/10 px-5 py-2 text-[12.5px] text-warning">{connError}</div>
+      )}
+
+      {/* View switcher */}
+      <div className="flex items-center gap-1 border-b border-white/10 bg-white/[0.02] px-5 py-2">
+        {[{ id: "video", label: "Video" }, { id: "code", label: "Code" }].map((v) => (
+          <button key={v.id} onClick={() => setView(v.id)} className={cn("eyebrow rounded-full px-3 py-1.5 transition-colors", view === v.id ? "bg-white text-black" : "text-white/60 hover:text-white")}>
+            {v.label}
+          </button>
+        ))}
+      </div>
+
+      <div className="flex flex-1 overflow-hidden">
+        <main className="flex-1 relative overflow-hidden">
+          {view === "video" && (
+            <div className="absolute inset-0 grid grid-cols-1 lg:grid-cols-[1fr_280px] gap-3 p-3">
+              {/* Remote */}
+              <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#1a1a1a] to-[#222]">
+                {remoteStream && remoteCamOn ? (
+                  <video ref={remoteVideoRef} autoPlay playsInline className="h-full w-full object-cover" />
+                ) : (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-3">
+                    <div className="h-32 w-32 rounded-full bg-brand-lime flex items-center justify-center text-black font-mono text-[28px]">{counterpart.initials}</div>
+                    <p className="text-[12.5px] text-white/40">
+                      {(remoteStream || peerConnected)
+                        ? `${counterpart.name}'s camera is off`
+                        : `Waiting for ${counterpart.name} to join…`}
+                    </p>
+                  </div>
+                )}
+                <div className="absolute bottom-4 left-4 flex items-center gap-2 pill bg-black/60 backdrop-blur px-3 h-8 border border-white/10">
+                  <span className="text-[12px]">{counterpart.name}</span>
+                </div>
+              </div>
+              {/* Self */}
+              <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#222] to-[#111] lg:h-[200px] lg:self-start">
+                {localStream && cam ? (
+                  <video ref={localVideoRef} autoPlay playsInline muted className="h-full w-full object-cover" />
+                ) : (
+                  <div className="absolute inset-0 flex items-center justify-center">
+                    <div className="h-20 w-20 rounded-full bg-brand-citrus flex items-center justify-center text-black font-mono text-[20px]">{myInitials}</div>
+                  </div>
+                )}
+                <div className="absolute bottom-2 left-2 pill bg-black/60 backdrop-blur px-2 h-6 border border-white/10 flex items-center">
+                  <span className="text-[10px]">You</span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {view === "code" && (
+            <div className="absolute inset-0 p-3">
+              <div className="h-full overflow-hidden rounded-2xl border border-white/10 bg-[#0d0d0d]">
+                <div className="flex h-9 items-center justify-between border-b border-white/10 px-3">
+                  <select
+                    value={language}
+                    onChange={(e) => { setLanguage(e.target.value); publish(`/app/sessions/${sessionId}/code`, { code, language: e.target.value }); }}
+                    className="bg-transparent text-[12px] text-white/80 focus:outline-none"
+                  >
+                    {LANGS.map((l) => <option key={l} className="bg-[#1a1a1a]">{l}</option>)}
+                  </select>
+                  <span className="text-[11px] text-white/40">Shared · syncs live</span>
+                </div>
+                <textarea
+                  value={code}
+                  onChange={(e) => onCodeChange(e.target.value)}
+                  spellCheck={false}
+                  className="h-[calc(100%-36px)] w-full resize-none bg-transparent p-4 font-mono text-[13px] leading-[1.6] text-white focus:outline-none"
+                />
+              </div>
+            </div>
+          )}
+        </main>
+
+        {panelOpen && (
+          <aside className="hidden w-[320px] shrink-0 flex-col border-l border-white/10 lg:flex">
+            <div className="flex border-b border-white/10">
+              {TABS.map((t) => (
+                <button key={t} onClick={() => setTab(t)} className={cn("flex-1 py-3 eyebrow capitalize transition-colors", tab === t ? "bg-white/5 text-white border-b-2 border-white" : "text-white/50 hover:text-white")}>{t}</button>
+              ))}
+            </div>
+            <div className="flex flex-1 flex-col overflow-hidden">
+              {tab === "chat" && (
+                <>
+                  <ul className="flex-1 space-y-3 overflow-y-auto p-4">
+                    {chat.length === 0 && (
+                      <li className="text-center text-[12px] text-white/30 py-8">No messages yet. Say hello 👋</li>
+                    )}
+                    {chat.map((c, i) => (
+                      <li key={i} className={cn("flex flex-col gap-1", c.from === "self" && "items-end")}>
+                        <span className="text-[10px] text-white/40">{c.from === "self" ? "You" : c.name}</span>
+                        <p className={cn("max-w-[85%] rounded-xl px-3 py-2 text-[13px]", c.from === "self" ? "bg-white text-black" : "bg-white/10 text-white")}>{c.text}</p>
+                      </li>
+                    ))}
+                    <div ref={chatEndRef} />
+                  </ul>
+                  <div className="border-t border-white/10 p-3">
+                    <div className="flex gap-2 rounded-xl border border-white/15 bg-white/5 p-1.5">
+                      <input value={msg} onChange={(e) => setMsg(e.target.value)} onKeyDown={(e) => e.key === "Enter" && send()} placeholder="Message…" className="flex-1 bg-transparent px-2 text-[13px] text-white placeholder:text-white/30 focus:outline-none" />
+                      <button onClick={send} className="pill bg-white px-3 py-1.5 text-[11px] font-mono text-black">Send</button>
+                    </div>
+                  </div>
+                </>
+              )}
+              {tab === "notes" && (
+                <div className="flex h-full flex-col">
+                  <textarea placeholder="Private notes. Only you see this." className="flex-1 resize-none bg-transparent p-4 text-[13px] leading-[1.6] text-white placeholder:text-white/30 focus:outline-none" />
+                </div>
+              )}
+              {tab === "history" && (
+                <div className="flex-1 overflow-y-auto p-4 text-[12.5px] text-white/60">
+                  <p>Session history will appear here after the interview ends.</p>
+                </div>
+              )}
+            </div>
+          </aside>
+        )}
+      </div>
+
+      {/* Bottom toolbar */}
+      <footer className="flex h-20 shrink-0 items-center justify-center gap-2 border-t border-white/10 bg-black/40 backdrop-blur-xl">
+        <ToolBtn active={!mic} onClick={toggleMic} danger={!mic} label={acquiring ? "…" : mic ? "Mute" : "Unmute"}>
+          {mic ? <MicOn /> : <MicOff />}
+        </ToolBtn>
+        <ToolBtn active={!cam} onClick={toggleCam} danger={!cam} label={acquiring ? "…" : cam ? "Stop video" : "Start video"}>
+          {cam ? <CamOn /> : <CamOff />}
+        </ToolBtn>
+        <ToolBtn label="Panel" onClick={() => setPanelOpen((v) => !v)}>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/></svg>
+        </ToolBtn>
+        <div className="mx-2 h-8 w-px bg-white/15" />
+        <button onClick={leave} className="pill h-12 px-5 bg-danger text-white font-mono text-[12px] uppercase tracking-wider hover:bg-danger/85">
+          Leave call
+        </button>
+      </footer>
+    </div>
+  );
+};
+
+const ToolBtn = ({ children, label, onClick, danger, active }) => (
+  <button onClick={onClick} className={cn("pill flex h-12 w-12 items-center justify-center transition-colors", danger ? "bg-danger text-white hover:bg-danger/85" : "bg-white/10 text-white hover:bg-white/15", active && !danger && "ring-2 ring-white/30")} aria-label={label}>
+    {children}
+  </button>
+);
+
+const MicOn = () => <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M12 1a3 3 0 00-3 3v8a3 3 0 006 0V4a3 3 0 00-3-3z"/><path d="M19 10v2a7 7 0 01-14 0v-2M12 19v4M8 23h8"/></svg>;
+const MicOff = () => <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M1 1l22 22M9 9v3a3 3 0 005.12 2.12M15 9.34V4a3 3 0 00-5.94-.6M17 16.95A7 7 0 015 12v-2m14 0v2a7 7 0 01-.11 1.23M12 19v4M8 23h8"/></svg>;
+const CamOn = () => <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>;
+const CamOff = () => <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M16 16v1a2 2 0 01-2 2H3a2 2 0 01-2-2V7a2 2 0 012-2h2m5.66 0H14a2 2 0 012 2v3.34l1 1L23 7v10M1 1l22 22"/></svg>;

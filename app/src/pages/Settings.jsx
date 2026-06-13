@@ -143,7 +143,7 @@ export const Settings = () => {
     reader.readAsDataURL(f);
     // Upload immediately
     try {
-      const res = await api.upload("/api/me/avatar", f, "avatar");
+      const res = await api.upload("/api/me/avatar", f);
       setPhotoUrl(res.avatarUrl || reader.result);
       toast.success("Photo updated.");
     } catch {

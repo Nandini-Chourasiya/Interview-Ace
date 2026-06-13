@@ -79,13 +79,14 @@ export const Leaderboard = () => {
   const searching = q.length > 0;
   const matches = searching ? rows.filter((r) => (r.name || "").toLowerCase().includes(q)) : rows;
 
-  // Show the podium as soon as there are at least 2 ranked users. With exactly
-  // 2 the third spot renders as an "open" placeholder so the layout still reads
-  // as a podium. With 1 (or while searching) we fall back to the flat table so
-  // the row never disappears.
+  // Show the podium as a highlight once there are at least 2 ranked users. With
+  // exactly 2 the third spot renders as an "open" placeholder so the layout
+  // still reads as a podium. Hidden while searching so the filter drives the view.
   const hasPodium = !searching && rows.length >= 2;
   const top3 = hasPodium ? rows.slice(0, 3) : [];
-  const rest = hasPodium ? rows.slice(3) : matches;
+  // The table always lists EVERY ranked user from rank 1 — the podium above is
+  // just a visual highlight, so the list is never empty while users are ranked.
+  const rest = matches;
 
   // Real badges from /api/me/badges
   const [BADGES, setBadgesState] = useState([]);
@@ -213,9 +214,9 @@ export const Leaderboard = () => {
                   <span className="eyebrow text-ink-3">XP</span>
                   <span className="eyebrow text-ink-3">Streak</span>
                 </li>
-                {rest.length === 0 && (
+                {rest.length === 0 && searching && (
                   <li className="px-5 py-10 text-center text-[13px] text-ink-3">
-                    {searching ? `No ranked users match “${search}”.` : "Everyone is on the podium 🎉"}
+                    No ranked users match “{search}”.
                   </li>
                 )}
                 {rest.map((r) => (

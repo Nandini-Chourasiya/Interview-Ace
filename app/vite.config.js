@@ -42,12 +42,16 @@ export default defineConfig({
     port: 5173,
     host: true,
     open: true,
+    // Allow cloud dev sandboxes (v0/vercel.run, Codespaces, etc.) to reach the
+    // dev server. No effect on the production build (static files).
+    allowedHosts: true,
     // Serve security headers during development so they can be tested locally
     headers: SECURITY_HEADERS,
   },
   preview: {
     port: 4173,
     host: true,
+    allowedHosts: true,
     headers: SECURITY_HEADERS,
   },
   build: {

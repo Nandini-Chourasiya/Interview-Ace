@@ -41,6 +41,7 @@ const mapEntry = (e) => ({
 export const Leaderboard = () => {
   const [domain, setDomain] = useState("Overall");
   const [period, setPeriod] = useState("all");
+  const [search, setSearch] = useState("");
   const [rows, setRows] = useState([]);
   const [me, setMe] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -71,12 +72,19 @@ export const Leaderboard = () => {
     return () => { cancelled = true; };
   }, [domain, period, reloadKey]);
 
+  // Name search filters the loaded rows client-side (the API already returns
+  // the full ranked window). While searching we hide the podium and show every
+  // match — with its real rank — in a single flat list.
+  const q = search.trim().toLowerCase();
+  const searching = q.length > 0;
+  const matches = searching ? rows.filter((r) => (r.name || "").toLowerCase().includes(q)) : rows;
+
   // The podium only makes sense with a full top-3. With fewer ranked users we
   // skip the podium and list everyone in the table instead — otherwise rows 1–3
   // (which are only ever shown in the podium) would disappear entirely.
-  const hasPodium = rows.length >= 3;
+  const hasPodium = !searching && rows.length >= 3;
   const top3 = hasPodium ? rows.slice(0, 3) : [];
-  const rest = hasPodium ? rows.slice(3) : rows;
+  const rest = hasPodium ? rows.slice(3) : matches;
 
   // Real badges from /api/me/badges
   const [BADGES, setBadgesState] = useState([]);
@@ -91,7 +99,7 @@ export const Leaderboard = () => {
   return (
     <AppShell title="Leaderboard" subtitle="Honest rankings. No pay-to-rank.">
       {/* Filters */}
-      <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-wrap gap-1.5">
           {DOMAINS.map((d) => (
             <Chip key={d} active={domain === d} onClick={() => setDomain(d)} className="!text-[11.5px] !py-1">{d}</Chip>
@@ -101,6 +109,25 @@ export const Leaderboard = () => {
           {PERIODS.map((p) => (
             <button key={p.value} onClick={() => setPeriod(p.value)} className={cn("eyebrow rounded-full px-3 py-1.5 transition-colors", period === p.value ? "bg-bg-tinted text-ink" : "text-ink-3 hover:text-ink")}>{p.label}</button>
           ))}
+        </div>
+      </div>
+
+      {/* Search */}
+      <div className="mb-8">
+        <div className="flex h-10 items-center gap-2.5 rounded-xl border border-line bg-bg-elevated px-3.5 focus-within:border-line-strong transition-colors">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" className="text-ink-4 shrink-0"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search leaderboard by name…"
+            className="flex-1 bg-transparent text-[13.5px] text-ink placeholder:text-ink-4 focus:outline-none"
+            aria-label="Search leaderboard"
+          />
+          {search && (
+            <button onClick={() => setSearch("")} className="text-ink-4 hover:text-ink transition-colors shrink-0" aria-label="Clear search">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+            </button>
+          )}
         </div>
       </div>
 
@@ -178,6 +205,11 @@ export const Leaderboard = () => {
                   <span className="eyebrow text-ink-3">XP</span>
                   <span className="eyebrow text-ink-3">Streak</span>
                 </li>
+                {rest.length === 0 && (
+                  <li className="px-5 py-10 text-center text-[13px] text-ink-3">
+                    {searching ? `No ranked users match “${search}”.` : "Everyone is on the podium 🎉"}
+                  </li>
+                )}
                 {rest.map((r) => (
                   <li key={r.userId} className={cn(
                     "group grid grid-cols-[40px_1fr_60px_60px] items-center gap-4 px-5 py-4 transition-all duration-220 hover:bg-bg-tinted/40 lg:grid-cols-[40px_1fr_80px_80px_80px] relative",

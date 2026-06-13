@@ -79,10 +79,11 @@ export const Leaderboard = () => {
   const searching = q.length > 0;
   const matches = searching ? rows.filter((r) => (r.name || "").toLowerCase().includes(q)) : rows;
 
-  // The podium only makes sense with a full top-3. With fewer ranked users we
-  // skip the podium and list everyone in the table instead — otherwise rows 1–3
-  // (which are only ever shown in the podium) would disappear entirely.
-  const hasPodium = !searching && rows.length >= 3;
+  // Show the podium as soon as there are at least 2 ranked users. With exactly
+  // 2 the third spot renders as an "open" placeholder so the layout still reads
+  // as a podium. With 1 (or while searching) we fall back to the flat table so
+  // the row never disappears.
+  const hasPodium = !searching && rows.length >= 2;
   const top3 = hasPodium ? rows.slice(0, 3) : [];
   const rest = hasPodium ? rows.slice(3) : matches;
 
@@ -156,9 +157,13 @@ export const Leaderboard = () => {
       {/* Empty */}
       {!loading && !error && rows.length === 0 && (
         <div className="rounded-2xl border border-dashed border-line p-12 text-center">
-          <p className="text-[15px] font-medium text-ink">No ranked users yet.</p>
+          <p className="text-[15px] font-medium text-ink">
+            {domain !== "Overall" ? `No ranked ${domain} developers yet.` : "No ranked users yet."}
+          </p>
           <p className="mt-1 text-[13px] text-ink-3">
-            {period === "all"
+            {domain !== "Overall"
+              ? `Only developers whose primary domain is “${domain}” appear here. Try “Overall” to see everyone.`
+              : period === "all"
               ? "Only users who have earned XP from real sessions are ranked."
               : `No XP has been earned ${period === "week" ? "this week" : "this month"} yet — complete a session to claim the top spot.`}
           </p>
@@ -168,7 +173,7 @@ export const Leaderboard = () => {
       {!loading && !error && rows.length > 0 && (
         <>
           {/* Podium */}
-          {top3.length === 3 && (
+          {top3.length >= 2 && (
             <section className="relative mb-10 overflow-hidden rounded-3xl border border-line bg-gradient-to-b from-bg-tinted/50 to-bg-elevated px-3 pt-8 pb-0 sm:px-6 lg:px-10">
               <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-brand-emerald/40 to-transparent" />
               <div className="grid grid-cols-3 items-end gap-2 sm:gap-4 lg:gap-6">
@@ -179,8 +184,8 @@ export const Leaderboard = () => {
             </section>
           )}
 
-          {/* My standing */}
-          {me && (
+          {/* My standing — hidden while searching so the filter visibly drives the view */}
+          {me && !searching && (
             <div className="mb-6 rounded-2xl border border-ink/20 bg-ink/[0.03] p-5">
               <div className="flex items-center gap-5">
                 <div className="display text-[32px] tabular-nums text-ink w-14">#{me.rank}</div>
@@ -285,7 +290,23 @@ export const Leaderboard = () => {
 };
 
 const PodiumCard = ({ rank, row, height, featured }) => {
-  if (!row) return null;
+  // Empty slot (e.g. only 2 ranked users yet) — keep the podium shape intact.
+  if (!row) {
+    return (
+      <div className="flex flex-col items-center opacity-60">
+        <div className="flex flex-col items-center">
+          <span className="mb-1.5 text-[20px] sm:text-[24px]">🏅</span>
+          <div className="flex h-14 w-14 items-center justify-center rounded-full border-2 border-dashed border-line text-ink-4">?</div>
+          <p className="mt-3.5 text-center text-[12.5px] font-medium text-ink-3">Open spot</p>
+          <p className="eyebrow text-ink-4 text-center">Be the next to rank</p>
+        </div>
+        <div
+          className="mt-3.5 w-full rounded-t-2xl border-x border-t border-dashed border-line bg-bg-tinted/30"
+          style={{ height: `clamp(${Math.round(height * 0.62)}px, ${height / 4}vw, ${height}px)` }}
+        />
+      </div>
+    );
+  }
   const medal = rank === 1 ? "🥇" : rank === 2 ? "🥈" : "🥉";
   const delay = rank === 1 ? 240 : rank === 2 ? 80 : 380;
   const ringColor = rank === 1 ? "#d6f33d" : rank === 2 ? "#b8a3ff" : "#ffb59a";

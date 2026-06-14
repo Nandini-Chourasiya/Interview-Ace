@@ -23,6 +23,9 @@ import java.util.Map;
 @Transactional
 public class AiInterviewerService {
 
+    private static final org.slf4j.Logger log =
+        org.slf4j.LoggerFactory.getLogger(AiInterviewerService.class);
+
     private static final int DEFAULT_QUESTION_COUNT = 5;
 
     private final MockSessionRepository sessions;
@@ -169,11 +172,14 @@ public class AiInterviewerService {
         // Provider priority: Gemini → Anthropic → mock
         if (props.useRealGemini()) {
             try { return gemini.complete(system, msgs); }
-            catch (Exception e) { /* fall through to next provider */ }
+            catch (Exception e) { log.warn("Gemini question generation failed (session {}, q{}): {}", s.getId(), qNum, e.getMessage()); }
         }
         if (props.useRealAnthropic()) {
             try { return anthropic.complete(system, msgs); }
-            catch (Exception e) { /* fall through to mock */ }
+            catch (Exception e) { log.warn("Anthropic question generation failed (session {}, q{}): {}", s.getId(), qNum, e.getMessage()); }
+        }
+        if (props.useRealAi()) {
+            log.error("AI providers configured but all failed — falling back to MOCK question (session {}, q{})", s.getId(), qNum);
         }
         return mockProvider.nextQuestion(s.getDomain(), qNum, transcript);
     }

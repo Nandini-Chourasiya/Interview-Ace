@@ -76,6 +76,9 @@ public class AiReportService {
             }
         }
         if (json == null) {
+            if (props.useRealAi()) {
+                log.error("AI providers configured but report generation failed — falling back to MOCK report (session {})", session.getId());
+            }
             json = mockProvider.generateMockReport(transcript, session.getDomain());
         }
 

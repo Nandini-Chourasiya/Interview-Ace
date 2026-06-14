@@ -13,9 +13,13 @@ import java.util.Map;
  * Lets us confirm in production which AI provider is actually active
  * (i.e. that we are NOT silently falling back to the mock provider).
  * Exposes only booleans + the model name — never the API key itself.
+ *
+ * Mounted under /api/public/** which is already permit-all, so it can be
+ * checked with a single browser visit without authentication. No secrets
+ * are exposed and no other module's security is affected.
  */
 @RestController
-@RequestMapping("/api/ai/health")
+@RequestMapping("/api/public/ai/health")
 public class AiHealthController {
 
     private final AiProperties props;

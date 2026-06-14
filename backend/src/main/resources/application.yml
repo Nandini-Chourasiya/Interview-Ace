@@ -71,7 +71,9 @@ interviewace:
     # key it falls back to the mock provider (local dev only).
     gemini:
       api-key: ${GEMINI_API_KEY:}
-      model: ${GEMINI_MODEL:gemini-1.5-flash}
+      # gemini-1.5-flash is retired on the public API and 404s (→ silent mock
+      # fallback). Default to a current GA model; override with GEMINI_MODEL.
+      model: ${GEMINI_MODEL:gemini-2.0-flash}
       max-tokens: ${GEMINI_MAX_TOKENS:1024}
     anthropic:
       api-key: ${ANTHROPIC_API_KEY:}

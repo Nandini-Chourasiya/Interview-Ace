@@ -49,7 +49,7 @@ public class AiProperties {
 
     public static class Gemini {
         private String apiKey = "";
-        private String model = "gemini-1.5-flash";
+        private String model = "gemini-2.0-flash";
         private int maxTokens = 1024;
         private String baseUrl = "https://generativelanguage.googleapis.com";
 

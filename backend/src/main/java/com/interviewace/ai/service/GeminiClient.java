@@ -61,6 +61,12 @@ public class GeminiClient {
                     "parts", List.of(Map.of("text", m.get("content")))
                 ));
             }
+            // Gemini rejects a contents array that doesn't start with a `user` turn
+            // (HTTP 400). Drop any leading `model` turns so a transcript that opens
+            // with the AI's question can never trigger a silent fallback to mock.
+            while (!contents.isEmpty() && "model".equals(contents.get(0).get("role"))) {
+                contents.remove(0);
+            }
 
             var body = new java.util.HashMap<String, Object>();
             body.put("contents", contents);

@@ -35,25 +35,38 @@ public final class AiPrompts {
             """.formatted(domain, level, diff);
     }
 
-    /** Builds a Claude messages list from the transcript so far, ending with a "next question" cue. */
+    /**
+     * Builds the "next question" prompt as a SINGLE user-role message that embeds
+     * the conversation so far. This keeps full context (so follow-ups adapt to the
+     * candidate's answers) while satisfying Gemini's requirement that the contents
+     * array starts with a `user` turn and alternates — a transcript that opens with
+     * the AI's first question (role `model`) would otherwise be rejected (400) and
+     * silently fall back to the mock provider. Anthropic accepts this shape too.
+     */
     public static List<Map<String, String>> buildMessagesForNextQuestion(
             List<SessionMessage> transcript, int questionNumber, int totalQuestions) {
 
-        var messages = new java.util.ArrayList<Map<String, String>>();
-        for (SessionMessage m : transcript) {
-            String role = switch (m.getSender()) {
-                case AI -> "assistant";
-                case USER -> "user";
-                case SYSTEM -> "user"; // collapse system into user for Claude
-            };
-            messages.add(Map.of("role", role, "content", m.getBody()));
+        StringBuilder sb = new StringBuilder();
+        if (transcript.isEmpty()) {
+            sb.append("Begin the interview. Ask question 1 of ").append(totalQuestions)
+              .append(". Output ONLY the question.");
+        } else {
+            sb.append("Interview so far:\n\n");
+            for (SessionMessage m : transcript) {
+                String who = switch (m.getSender()) {
+                    case AI -> "Interviewer";
+                    case USER -> "Candidate";
+                    case SYSTEM -> "System";
+                };
+                sb.append(who).append(": ").append(m.getBody()).append("\n\n");
+            }
+            sb.append("Based on the candidate's answers above, ask question ")
+              .append(questionNumber).append(" of ").append(totalQuestions)
+              .append(". It must be a context-aware follow-up that builds on what they said, ")
+              .append("must NOT repeat or rephrase any earlier question, and should adapt the ")
+              .append("difficulty to how well they have been answering. Output ONLY the question.");
         }
-        // Final user-turn cue
-        messages.add(Map.of(
-            "role", "user",
-            "content", "Please ask question " + questionNumber + " of " + totalQuestions + "."
-        ));
-        return messages;
+        return List.of(Map.of("role", "user", "content", sb.toString()));
     }
 
     /** Report-generation system prompt. Returns strict JSON only. */

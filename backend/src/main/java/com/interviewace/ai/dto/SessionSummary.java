@@ -1,5 +1,6 @@
 package com.interviewace.ai.dto;
 
+import com.interviewace.ai.domain.AiReport;
 import com.interviewace.ai.domain.MockSession;
 import com.interviewace.ai.domain.SessionStatus;
 
@@ -12,9 +13,12 @@ public record SessionSummary(
     SessionStatus status,
     Instant createdAt,
     Instant endedAt,
-    Integer overallScore
+    Integer overallScore,
+    Integer technicalScore,
+    Integer communicationScore
 ) {
-    public static SessionSummary of(MockSession s, Integer overallScore) {
+    /** Build a summary from a session and its report (report may be null if not generated yet). */
+    public static SessionSummary of(MockSession s, AiReport report) {
         return new SessionSummary(
             s.getId(),
             s.getDomain(),
@@ -22,7 +26,9 @@ public record SessionSummary(
             s.getStatus(),
             s.getCreatedAt(),
             s.getEndedAt(),
-            overallScore
+            report == null ? null : report.getOverallScore(),
+            report == null ? null : report.getTechnicalScore(),
+            report == null ? null : report.getCommunicationScore()
         );
     }
 }

@@ -140,8 +140,8 @@ public class AiInterviewerService {
         Page<MockSession> all = sessions.findByDeveloperIdAndSessionTypeOrderByCreatedAtDesc(
             userId, SessionType.AI, PageRequest.of(page, size));
         return all.map(s -> {
-            Integer overall = reports.findById(s.getId()).map(AiReport::getOverallScore).orElse(null);
-            return SessionSummary.of(s, overall);
+            AiReport report = reports.findById(s.getId()).orElse(null);
+            return SessionSummary.of(s, report);
         });
     }
 

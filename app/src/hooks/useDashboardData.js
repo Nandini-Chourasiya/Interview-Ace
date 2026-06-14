@@ -84,8 +84,8 @@ export function useDashboardData() {
           role: r.targetLevel || "—",
           date: r.endedAt ? new Date(r.endedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "—",
           overall: r.overallScore ?? 0,
-          tech: r.overallScore ? r.overallScore + 2 : 0,
-          comm: r.overallScore ? r.overallScore - 2 : 0,
+          tech: r.technicalScore ?? 0,
+          comm: r.communicationScore ?? 0,
           level: r.targetLevel || "Mid",
         }));
 

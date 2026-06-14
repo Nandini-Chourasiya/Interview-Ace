@@ -24,6 +24,10 @@ public final class AiPrompts {
             Your behaviour:
             - Ask exactly ONE focused question at a time.
             - Build natural follow-ups on the candidate's previous answer when relevant.
+            - NEVER repeat or rephrase a question you have already asked earlier in this conversation;
+              every question must explore new ground or dig deeper into the candidate's last answer.
+            - Use the conversation so far as context — adapt difficulty and topic to how the candidate
+              has been answering.
             - Mix conceptual and practical questions; for technical domains include a coding/design problem.
             - Keep each question concise (1-3 sentences).
             - Do not include preamble, numbering, or commentary. Output ONLY the question text.

@@ -65,7 +65,14 @@ interviewace:
     storage-root: ${FILES_ROOT:./data/files}
     public-base-url: ${FILES_PUBLIC_URL:http://localhost:8080/files}
   ai:
-    provider: anthropic
+    provider: ${AI_PROVIDER:anthropic}
+    # Gemini is the production provider. When GEMINI_API_KEY is set the AI
+    # service uses real Gemini calls for questions AND report scoring; with no
+    # key it falls back to the mock provider (local dev only).
+    gemini:
+      api-key: ${GEMINI_API_KEY:}
+      model: ${GEMINI_MODEL:gemini-1.5-flash}
+      max-tokens: ${GEMINI_MAX_TOKENS:1024}
     anthropic:
       api-key: ${ANTHROPIC_API_KEY:}
       model: claude-3-5-sonnet-latest

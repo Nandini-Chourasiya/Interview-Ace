@@ -56,7 +56,7 @@ export function useDashboardData() {
           api.get("/api/sessions?page=0&size=10").catch(() => ({ content: [] })),
           api.get("/api/ai/sessions?page=0&size=10").catch(() => ({ content: [] })),
           api.get("/api/notifications?page=0&size=8").catch(() => ({ content: [] })),
-          api.get("/api/leaderboard?limit=10").catch(() => ({ entries: [] })),
+          api.get("/api/leaderboard?limit=10").catch(() => ({ top: [] })),
           api.get("/api/gd/rooms?page=0&size=4").catch(() => ({ content: [] })),
           api.get("/api/me/badges").catch(() => []),
         ]);
@@ -113,7 +113,10 @@ export function useDashboardData() {
           participants: [], // populated when joining
         }));
 
-        const lbEntries = (leaderboard.entries || leaderboard.content || leaderboard || []).map((e) => ({
+        // The leaderboard endpoint returns { top: [...] } — fall back to other
+        // shapes but always end up with an array so .map never throws.
+        const lbList = leaderboard?.top || leaderboard?.entries || leaderboard?.content || [];
+        const lbEntries = (Array.isArray(lbList) ? lbList : []).map((e) => ({
           rank: e.rank,
           name: e.name,
           initials: initials(e.name),

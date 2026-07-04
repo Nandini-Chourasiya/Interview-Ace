@@ -68,6 +68,8 @@ export const LiveRoom = () => {
   const remotePipRef = useRef(null);   // small remote tile shown in code view
   const byeSentRef = useRef(false);    // send the leave signal at most once
   const remoteLeftRef = useRef(false); // ignore late signals after the peer left
+  const wasConnectedRef = useRef(false); // peer reached "connected" at least once
+  const dropTimerRef = useRef(null);   // grace timer before declaring the peer gone
   const codeEchoRef = useRef(false); // suppress re-broadcast of inbound code
 
   // ── Timer ──────────────────────────────────────────────────────────────────
@@ -130,10 +132,22 @@ export const LiveRoom = () => {
           onPeerState: (peerId, state) => {
             const connected = state === "connected";
             setPeerConnected(connected);
-            // Tell the peer our camera + mic state once the connection is live.
             if (connected) {
+              wasConnectedRef.current = true;
+              clearTimeout(dropTimerRef.current);
+              // Tell the peer our camera + mic state once the connection is live.
               sendCamState(!!localStreamRef.current?.getVideoTracks().some((t) => t.enabled));
               sendMicState(!!localStreamRef.current?.getAudioTracks().some((t) => t.enabled));
+            } else if (wasConnectedRef.current
+                       && ["disconnected", "failed", "closed"].includes(state)) {
+              // The peer vanished without a "bye" (killed tab, lost network,
+              // closed laptop). Give ICE a short grace window to self-heal,
+              // then end the call on this side too.
+              clearTimeout(dropTimerRef.current);
+              dropTimerRef.current = setTimeout(() => {
+                const pc = meshRef.current?.peers?.get(peerId);
+                if (!pc || pc.connectionState !== "connected") handleRemoteLeft();
+              }, 5000);
             }
           },
         });
@@ -271,6 +285,13 @@ export const LiveRoom = () => {
     if (cid && !meshRef.current.peers.has(cid)) {
       meshRef.current.dial(cid);
     }
+    // Announce readiness from here too: on first join the session detail
+    // often loads AFTER the main effect ran (detail race), so the "ready"
+    // ping there never fired because the counterpart id wasn't known yet.
+    if (cid && !remoteLeftRef.current) {
+      publish(`/app/sessions/${sessionId}/signal`, { type: "ready", toUserId: cid, payload: {} }).catch(() => {});
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session, user]);
 
   // Attach streams to <video> elements. Include `cam`/`view` so the stream is
@@ -363,6 +384,10 @@ export const LiveRoom = () => {
       return;
     }
     const next = !mic; setMic(next); tracks.forEach((t) => { t.enabled = next; });
+    // Also force-set the tracks the peer connection is actually SENDING —
+    // muting only the local stream missed the sender's track after a stream
+    // re-acquire, leaving the user audible while showing "muted".
+    meshRef.current?.setTrackEnabled?.("audio", next);
     sendMicState(next);
   };
   const toggleCam = async () => {
@@ -372,6 +397,7 @@ export const LiveRoom = () => {
       return;
     }
     const next = !cam; setCam(next); tracks.forEach((t) => { t.enabled = next; });
+    meshRef.current?.setTrackEnabled?.("video", next);
     sendCamState(next);
   };
 
@@ -411,8 +437,14 @@ export const LiveRoom = () => {
   };
 
   useEffect(() => {
+    // pagehide fires more reliably than beforeunload (esp. mobile Safari).
     window.addEventListener("beforeunload", sendBye);
-    return () => window.removeEventListener("beforeunload", sendBye);
+    window.addEventListener("pagehide", sendBye);
+    return () => {
+      window.removeEventListener("beforeunload", sendBye);
+      window.removeEventListener("pagehide", sendBye);
+      clearTimeout(dropTimerRef.current);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionId]);
 
@@ -514,13 +546,13 @@ export const LiveRoom = () => {
                 )}
                 <div className="absolute bottom-4 left-4 flex items-center gap-2 pill bg-black/60 backdrop-blur px-3 h-8 border border-white/10">
                   <span className="text-[12px]">{counterpart.name}</span>
-                  {!remoteMicOn && (
-                    <span className="flex items-center gap-1 text-danger" title="Muted">
-                      <MicOff />
-                      <span className="text-[10px] uppercase tracking-wider">Muted</span>
-                    </span>
-                  )}
                 </div>
+                {!remoteMicOn && (
+                  <div className="absolute right-4 top-4 flex items-center gap-1.5 rounded-full bg-danger px-3 py-1.5 text-white shadow-lg" title={`${counterpart.name} is muted`}>
+                    <MicOff />
+                    <span className="text-[11px] font-mono uppercase tracking-wider">Muted</span>
+                  </div>
+                )}
               </div>
               {/* Self */}
               <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#222] to-[#111] lg:h-[200px] lg:self-start">
@@ -571,8 +603,12 @@ export const LiveRoom = () => {
                 )}
                 <div className="absolute bottom-1.5 left-1.5 flex items-center gap-1 rounded-full bg-black/60 px-2 py-0.5 backdrop-blur">
                   <span className="text-[9px]">{counterpart.name}</span>
-                  {!remoteMicOn && <span className="text-danger"><MicOff /></span>}
                 </div>
+                {!remoteMicOn && (
+                  <div className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-danger text-white" title={`${counterpart.name} is muted`}>
+                    <MicOff />
+                  </div>
+                )}
               </div>
             </div>
           )}

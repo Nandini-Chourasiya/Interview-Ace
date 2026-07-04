@@ -127,6 +127,19 @@ export class PeerMesh {
     }
   }
 
+  /**
+   * Hard-set enabled on the tracks the RTP senders are ACTUALLY transmitting.
+   * Muting only the local MediaStream's tracks can miss the sender's track if
+   * streams were re-acquired/merged — this guarantees outbound mute.
+   */
+  setTrackEnabled(kind, on) {
+    for (const pc of this.peers.values()) {
+      for (const sender of pc.getSenders()) {
+        if (sender.track?.kind === kind) sender.track.enabled = on;
+      }
+    }
+  }
+
   /* ─────────────── private ─────────────── */
 
   _desc(pc) {

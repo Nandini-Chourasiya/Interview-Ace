@@ -117,29 +117,36 @@ public class PostService {
     /* ─────── Votes ─────── */
 
     public VoteResultDto vote(Long userId, Long postId, int value) {
-        Post p = posts.findById(postId).orElseThrow(() -> ApiException.notFound("Post"));
+        if (!posts.existsById(postId)) throw ApiException.notFound("Post");
+
+        // The count is adjusted with an atomic UPDATE (delta applied in SQL)
+        // rather than read-modify-write on the entity — two people voting on
+        // the same post in the same instant must not lose an increment.
+        int delta = 0;
         if (value == 0) {
             // clear vote
             var existing = votes.findByPostIdAndUserId(postId, userId).orElse(null);
             if (existing != null) {
-                p.setUpvoteCount(Math.max(0, p.getUpvoteCount() - existing.getVoteValue()));
+                delta = -existing.getVoteValue();
                 votes.delete(existing);
             }
         } else {
             var existing = votes.findByPostIdAndUserId(postId, userId).orElse(null);
             if (existing == null) {
-                p.setUpvoteCount(p.getUpvoteCount() + value);
+                delta = value;
                 votes.save(new PostVote(postId, userId, (short) value));
             } else if (existing.getVoteValue() != value) {
-                p.setUpvoteCount(p.getUpvoteCount() - existing.getVoteValue() + value);
+                delta = value - existing.getVoteValue();
                 existing.setVoteValue((short) value);
                 votes.save(existing);
             }
         }
-        Post saved = posts.save(p);
+        if (delta != 0) posts.adjustUpvoteCount(postId, delta);
+
+        Post fresh = posts.findById(postId).orElseThrow(() -> ApiException.notFound("Post"));
         Short myVote = votes.findByPostIdAndUserId(postId, userId)
             .map(v -> Short.valueOf(v.getVoteValue())).orElse(null);
-        return new VoteResultDto(saved.getId(), saved.getUpvoteCount(), myVote);
+        return new VoteResultDto(fresh.getId(), fresh.getUpvoteCount(), myVote);
     }
 
     /* ─────── Sidebar aggregates (computed from real activity, never static) ─────── */

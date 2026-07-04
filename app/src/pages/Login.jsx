@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/cn";
 import { setRole as persistRole } from "@/hooks/useRole";
-import { useAuth } from "@/lib/auth";
+import { useAuth, needsOnboarding } from "@/lib/auth";
 import { ApiError } from "@/lib/api";
 
 const validate = ({ email, password }) => {
@@ -61,6 +61,10 @@ export const Login = () => {
     try {
       const user = await loginGoogle(credential, role.toUpperCase());
       persistRole(user.role.toLowerCase());
+      if (needsOnboarding(user)) {
+        nav(user.role === "PROFESSIONAL" ? "/onboarding/professional" : "/onboarding/developer", { replace: true });
+        return;
+      }
       nav(from || (user.role === "PROFESSIONAL" ? "/dashboard/professional" : "/dashboard/developer"), { replace: true });
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : "Google sign-in failed";

@@ -121,4 +121,17 @@ public class UserService {
         devProfiles.save(p);
         return url;
     }
+
+    public void removeAvatar(Long userId) {
+        User u = users.findById(userId).orElseThrow(() -> ApiException.notFound("User"));
+        u.setAvatarUrl(null);
+        users.save(u);
+    }
+
+    /** Hide the profile from search/matching for the given number of days. */
+    public void pause(Long userId, int days) {
+        User u = users.findById(userId).orElseThrow(() -> ApiException.notFound("User"));
+        u.setPausedUntil(java.time.Instant.now().plus(java.time.Duration.ofDays(days)));
+        users.save(u);
+    }
 }

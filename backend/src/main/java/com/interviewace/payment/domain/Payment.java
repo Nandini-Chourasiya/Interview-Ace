@@ -14,6 +14,11 @@ public class Payment {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    // Guards concurrent status transitions (verify vs webhook) against lost writes.
+    @Version
+    @Column(nullable = false)
+    private long version;
+
     @Column(name = "session_id")
     private Long sessionId;
 

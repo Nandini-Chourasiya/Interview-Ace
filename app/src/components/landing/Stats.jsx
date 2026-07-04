@@ -1,12 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { MetaTag } from "@/components/ui/MetaTag";
-
-const STATS = [
-  { label: "Developers on waitlist", value: 1247, suffix: "+" },
-  { label: "Verified professionals", value: 38, suffix: "" },
-  { label: "Mock sessions completed", value: 512, suffix: "+" },
-  { label: "Avg session rating", value: 4.7, suffix: "/5", decimals: 1 },
-];
+import { api } from "@/lib/api";
 
 const useInView = () => {
   const ref = useRef(null);
@@ -51,6 +45,26 @@ const Counter = ({ to, suffix, decimals = 0 }) => {
 };
 
 export const Stats = () => {
+  const [stats, setStats] = useState(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    api.get("/api/public/stats")
+      .then((s) => { if (!cancelled && s) setStats(s); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
+
+  if (!stats) return null;
+
+  const items = [
+    { label: "Developers practicing", value: stats.developers || 0, suffix: "" },
+    { label: "Verified professionals", value: stats.professionals || 0, suffix: "" },
+    { label: "Mock sessions completed", value: stats.sessionsCompleted || 0, suffix: "" },
+  ].filter((s) => s.value > 0);
+
+  if (items.length === 0) return null;
+
   return (
     <section className="px-6 py-12 lg:px-10 lg:py-20">
       <div className="mx-auto max-w-[1400px]">
@@ -65,7 +79,7 @@ export const Stats = () => {
               </h2>
             </header>
             <div className="grid grid-cols-2 gap-x-8 gap-y-10 lg:col-span-8 lg:grid-cols-2">
-              {STATS.map((s) => (
+              {items.map((s) => (
                 <div key={s.label} className="border-t border-white/15 pt-5">
                   <div className="display-xl text-[44px] lg:text-[64px]">
                     <Counter to={s.value} suffix={s.suffix} decimals={s.decimals} />

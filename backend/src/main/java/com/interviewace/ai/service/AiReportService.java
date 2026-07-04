@@ -33,6 +33,7 @@ public class AiReportService {
     private final MockAiProvider mockProvider;
     private final AiProperties props;
     private final XpService xp;
+    private final AiConcurrencyGuard aiGuard;
 
     public AiReportService(SessionMessageRepository messages,
                            AiReportRepository reports,
@@ -40,7 +41,8 @@ public class AiReportService {
                            GeminiClient gemini,
                            MockAiProvider mockProvider,
                            AiProperties props,
-                           XpService xp) {
+                           XpService xp,
+                           AiConcurrencyGuard aiGuard) {
         this.messages = messages;
         this.reports = reports;
         this.anthropic = anthropic;
@@ -48,6 +50,7 @@ public class AiReportService {
         this.mockProvider = mockProvider;
         this.props = props;
         this.xp = xp;
+        this.aiGuard = aiGuard;
     }
 
     public AiReportResponse generate(MockSession session) {
@@ -63,19 +66,25 @@ public class AiReportService {
         // Provider priority: Gemini → Anthropic → mock
         if (props.useRealGemini()) {
             try {
-                json = stripCodeFences(gemini.complete(systemPrompt, promptMessages));
+                json = stripCodeFences(aiGuard.run(() -> gemini.complete(systemPrompt, promptMessages)));
             } catch (Exception e) {
                 log.warn("Gemini report failed, trying next provider: {}", e.getMessage());
             }
         }
         if (json == null && props.useRealAnthropic()) {
             try {
-                json = stripCodeFences(anthropic.complete(systemPrompt, promptMessages));
+                json = stripCodeFences(aiGuard.run(() -> anthropic.complete(systemPrompt, promptMessages)));
             } catch (Exception e) {
                 log.warn("Anthropic report failed, falling back to mock: {}", e.getMessage());
             }
         }
         if (json == null) {
+            // Demo scores are dev-only: a fabricated report in production would
+            // mislead users about their real performance.
+            if (!props.isAllowMock()) {
+                log.error("No AI provider available for report generation (session {})", session.getId());
+                throw ApiException.serviceUnavailable("Report generation is temporarily unavailable. Your answers are saved — please retry shortly.");
+            }
             if (props.useRealAi()) {
                 log.error("AI providers configured but report generation failed — falling back to MOCK report (session {})", session.getId());
             }

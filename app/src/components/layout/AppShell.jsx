@@ -303,7 +303,7 @@ export const AppShell = ({ children, role: roleProp, title, subtitle, action }) 
             </span>
             <button
               onClick={async () => {
-                try { await api.post("/api/auth/resend-verification"); }
+                try { await api.post("/api/auth/send-verification"); }
                 catch {}
               }}
               className="eyebrow text-warning underline underline-offset-4 hover:opacity-80 shrink-0 whitespace-nowrap"
@@ -340,7 +340,7 @@ export const AppShell = ({ children, role: roleProp, title, subtitle, action }) 
               </button>
 
               {searchOpen && (
-                <div className="absolute right-0 top-12 z-30 w-[420px] rounded-2xl border border-line bg-bg-elevated shadow-[0_30px_60px_-20px_rgba(0,0,0,0.25)] overflow-hidden">
+                <div className="absolute right-0 top-12 z-30 w-[min(420px,calc(100vw-32px))] rounded-2xl border border-line bg-bg-elevated shadow-[0_30px_60px_-20px_rgba(0,0,0,0.25)] overflow-hidden">
                   <div className="flex items-center gap-2 border-b border-line px-4 py-3">
                     <Icon name="search" size={15} />
                     <input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search people, skills, sessions…" className="flex-1 bg-transparent text-[13.5px] text-ink placeholder:text-ink-4 focus:outline-none" />
@@ -403,7 +403,7 @@ export const AppShell = ({ children, role: roleProp, title, subtitle, action }) 
               )}
 
               {notifOpen && (
-                <div className="absolute right-0 top-12 z-30 w-[380px] rounded-2xl border border-line bg-bg-elevated shadow-[0_30px_60px_-20px_rgba(0,0,0,0.25)] overflow-hidden">
+                <div className="absolute right-0 top-12 z-30 w-[min(380px,calc(100vw-32px))] rounded-2xl border border-line bg-bg-elevated shadow-[0_30px_60px_-20px_rgba(0,0,0,0.25)] overflow-hidden">
                   <div className="flex items-center justify-between border-b border-line px-4 py-3">
                     <p className="text-[14px] font-medium text-ink">Notifications {unreadCount > 0 && <span className="ml-1 pill bg-brand-emerald/15 px-1.5 py-0.5 text-[10px] text-brand-emerald">{unreadCount}</span>}</p>
                     <button

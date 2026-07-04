@@ -135,8 +135,12 @@ const Step1 = ({ data, update }) => (
   <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
     <Input label="Full name *" placeholder="Priya Raman" value={data.name || ""} onChange={(e) => update({ name: e.target.value })} />
     <Input label="Headline *" placeholder="Staff SWE · System Design lead" value={data.headline || ""} onChange={(e) => update({ headline: e.target.value })} />
-    <Input label="Email *" type="email" placeholder="priya@example.com" value={data.email || ""} onChange={(e) => update({ email: e.target.value })} />
-    <Input label="Password * (min 8 chars)" type="password" placeholder="••••••••" value={data.password || ""} onChange={(e) => update({ password: e.target.value })} />
+    {!data.authed && (
+      <>
+        <Input label="Email *" type="email" placeholder="priya@example.com" value={data.email || ""} onChange={(e) => update({ email: e.target.value })} />
+        <Input label="Password * (min 8 chars)" type="password" placeholder="••••••••" value={data.password || ""} onChange={(e) => update({ password: e.target.value })} />
+      </>
+    )}
     <Input label="City *" placeholder="Bengaluru" value={data.city || ""} onChange={(e) => update({ city: e.target.value })} />
     <PhotoUpload value={data.photoUrl} onChange={(v) => update(v)} />
   </div>
@@ -301,10 +305,12 @@ const validateStep1 = (d) => {
   const errs = [];
   if (!d.name?.trim()) errs.push("Full name is required");
   if (!d.headline?.trim()) errs.push("Headline is required");
-  if (!d.email?.trim()) errs.push("Email is required");
-  else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.email)) errs.push("Enter a valid email address");
-  if (!d.password) errs.push("Password is required");
-  else if (d.password.length < 8) errs.push("Password must be at least 8 characters");
+  if (!d.authed) {
+    if (!d.email?.trim()) errs.push("Email is required");
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.email)) errs.push("Enter a valid email address");
+    if (!d.password) errs.push("Password is required");
+    else if (d.password.length < 8) errs.push("Password must be at least 8 characters");
+  }
   if (!d.city?.trim()) errs.push("City is required");
   if (!d.photoUrl) errs.push("Please upload a profile photo");
   return errs;
@@ -381,16 +387,19 @@ const STEPS = [
 
 export const ProfessionalOnboarding = () => {
   const nav = useNavigate();
-  const { signup } = useAuth();
+  const { user, signup, refreshMe } = useAuth();
 
   const handleComplete = async (data) => {
-    if (!data.email || !data.password) throw new Error("Missing email/password in step 1");
-    await signup({
-      email: data.email,
-      password: data.password,
-      name: data.name || data.fullName || "Professional",
-      role: "PROFESSIONAL",
-    });
+    // Already-authenticated users (e.g. first-time Google sign-in) skip signup.
+    if (!user) {
+      if (!data.email || !data.password) throw new Error("Missing email/password in step 1");
+      await signup({
+        email: data.email,
+        password: data.password,
+        name: data.name || data.fullName || "Professional",
+        role: "PROFESSIONAL",
+      });
+    }
     persistRole("professional");
 
     const skillsArr = Array.isArray(data.skills) ? data.skills : Array.from(data.skills || []);
@@ -436,8 +445,15 @@ export const ProfessionalOnboarding = () => {
     // Trigger verification email on first onboarding completion
     try { await api.post("/api/auth/send-verification"); } catch {}
 
+    // Refresh the cached profile so route guards see onboarding as complete.
+    try { await refreshMe(); } catch {}
+
     nav("/dashboard/professional");
   };
 
-  return <Wizard steps={STEPS} role="Professional" onComplete={handleComplete} />;
+  const initialData = user
+    ? { authed: true, name: user.name || "", email: user.email || "", photoUrl: user.avatarUrl || undefined }
+    : {};
+
+  return <Wizard steps={STEPS} role="Professional" initialData={initialData} onComplete={handleComplete} />;
 };

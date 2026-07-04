@@ -41,12 +41,21 @@ public class StrangerMatchService {
      * push can be missed (socket reconnecting at that exact moment). The
      * frontend polls /api/stranger/status while searching; if a recent match
      * exists here, status() returns its sessionId/roomCode so the user is
-     * never stranded on the "searching…" screen. TTL-cleaned lazily.
+     * never stranded on the "searching…" screen. TTL-cleaned lazily on read
+     * and swept periodically (users who never poll again would otherwise
+     * leak entries until process restart).
      */
     private final Map<Long, TimedMatch> recentMatches = new ConcurrentHashMap<>();
     private static final long MATCH_TTL_MS = 2 * 60 * 1000;
 
     private record TimedMatch(MatchFoundEvent event, Instant at) {}
+
+    /** Periodic sweep of expired match entries (lazy eviction only fires when the user polls). */
+    @org.springframework.scheduling.annotation.Scheduled(fixedDelay = 60_000, initialDelay = 60_000)
+    public void sweepExpiredMatches() {
+        Instant cutoff = Instant.now().minusMillis(MATCH_TTL_MS);
+        recentMatches.entrySet().removeIf(e -> e.getValue().at().isBefore(cutoff));
+    }
 
     private final SecureRandom random = new SecureRandom();
 

@@ -111,8 +111,8 @@ export const Hero = () => {
               <Link to="/signup">
                 <Button size="lg" iconRight={<Arrow />}>Start practicing</Button>
               </Link>
-              <Link to="/waitlist">
-                <Button variant="outline" size="lg">Join waitlist</Button>
+              <Link to="/login">
+                <Button variant="outline" size="lg">Sign in</Button>
               </Link>
             </div>
             <div className="mt-3">
@@ -126,7 +126,7 @@ export const Hero = () => {
             </div>
             <div className="mt-8 flex items-center gap-4">
               <AvatarStack />
-              <span className="eyebrow text-ink-3">Private beta · India · 1,247 on waitlist</span>
+              <span className="eyebrow text-ink-3">Built for developers · India</span>
             </div>
           </div>
         </div>
@@ -182,7 +182,7 @@ export const Hero = () => {
                   <div className="flex h-12 w-12 items-center justify-center rounded-full bg-brand-lime text-[#0a0a0a] font-mono font-bold">2</div>
                   <div className="text-center">
                     <p className="text-white font-medium text-[15px]">AI interviews you</p>
-                    <p className="mt-1 text-white/50 text-[12.5px] leading-[1.5]">GPT-4o. Follows up. Scores every answer live.</p>
+                    <p className="mt-1 text-white/50 text-[12.5px] leading-[1.5]">AI-powered. Follows up. Scores every answer live.</p>
                   </div>
                   <div className="w-full max-w-[220px] rounded-xl border border-white/10 bg-white/5 p-3 space-y-2">
                     <div className="flex gap-2">

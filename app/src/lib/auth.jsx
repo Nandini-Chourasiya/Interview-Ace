@@ -58,8 +58,13 @@ export function AuthProvider({ children }) {
   const loginGoogle = useCallback(async (idToken, role) => {
     const res = await api.post("/api/auth/google", { idToken, role });
     tokenStore.set(res);
-    setUser(res.user);
-    return res.user;
+    // The auth response carries only a slim user summary. Fetch the full
+    // profile so callers can tell whether onboarding is complete.
+    let me = res.user;
+    try { me = await api.get("/api/me"); } catch {}
+    tokenStore.set({ user: me });
+    setUser(me);
+    return me;
   }, []);
 
   const logout = useCallback(async () => {
@@ -82,6 +87,23 @@ export function AuthProvider({ children }) {
       {children}
     </AuthContext.Provider>
   );
+}
+
+/**
+ * True when the user object (a full /api/me response — it carries the
+ * developer/professional profile keys) shows onboarding was never completed.
+ * Slim auth summaries (no profile keys) return false: completeness unknown.
+ */
+export function needsOnboarding(u) {
+  if (!u?.role) return false;
+  const role = String(u.role).toUpperCase();
+  if (role === "DEVELOPER" && "developer" in u) {
+    return !(u.developer?.targetRole || u.developer?.headline);
+  }
+  if (role === "PROFESSIONAL" && "professional" in u) {
+    return !u.professional?.headline;
+  }
+  return false;
 }
 
 export function useAuth() {

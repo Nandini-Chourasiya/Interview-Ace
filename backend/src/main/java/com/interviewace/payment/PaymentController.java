@@ -25,6 +25,8 @@ import java.nio.charset.StandardCharsets;
 @RequestMapping("/api/payments")
 public class PaymentController {
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(PaymentController.class);
+
     private final PaymentService payments;
     private final RazorpayClient razorpay;
     private final ObjectMapper mapper = new ObjectMapper();
@@ -67,6 +69,10 @@ public class PaymentController {
             payments.handleWebhook(event, orderId, paymentId);
             return ResponseEntity.ok().build();
         } catch (Exception e) {
+            // A parse failure here means Razorpay's payload shape changed (or a
+            // malformed retry) — without this log the resulting payment-state
+            // desync would be invisible.
+            log.error("Failed to process Razorpay webhook payload: {}", e.getMessage(), e);
             return ResponseEntity.badRequest().build();
         }
     }

@@ -70,7 +70,7 @@ const PLANS = [
     highlight: false,
     features: [
       "Everything in Pro",
-      "Book 500+ verified senior engineers",
+      "Book verified senior engineers",
       "Session recording (with consent)",
       "In-depth post-session feedback",
       "Direct Razorpay payment to the pro",
@@ -206,12 +206,11 @@ export const Pricing = () => {
         </div>
 
         <p data-reveal className="mt-10 text-center text-[14px] text-ink-3">
-          All plans include a 7-day free trial. No credit card required to start.
-          Currently in private beta —{" "}
-          <Link to="/waitlist" className="text-ink hover:underline underline-offset-4">
-            join the waitlist
+          All plans include a 7-day free trial. No credit card required to start.{" "}
+          <Link to="/signup" className="text-ink hover:underline underline-offset-4">
+            Create an account
           </Link>{" "}
-          for early access. Questions?{" "}
+          to get started. Questions?{" "}
           <a href="mailto:hello@interviewace.in" className="text-ink hover:underline underline-offset-4">
             Email us
           </a>

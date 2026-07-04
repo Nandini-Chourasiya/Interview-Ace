@@ -19,6 +19,8 @@ import java.util.stream.Collectors;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
     @ExceptionHandler(ApiException.class)
     public ResponseEntity<Map<String, Object>> handleApi(ApiException ex) {
         return body(ex.getStatus(), ex.getMessage(), null);
@@ -54,8 +56,9 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Map<String, Object>> handleAny(Exception ex) {
-        // In production you'd log this with a correlation id.
-        ex.printStackTrace();
+        // The requestId MDC key (set by RequestIdFilter) ties this log line to
+        // the X-Request-Id echoed to the client.
+        log.error("Unhandled exception", ex);
         return body(HttpStatus.INTERNAL_SERVER_ERROR, "Something went wrong", null);
     }
 

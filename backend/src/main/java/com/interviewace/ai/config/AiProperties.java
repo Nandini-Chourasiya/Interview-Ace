@@ -8,11 +8,21 @@ public class AiProperties {
     /** "gemini", "anthropic", or "mock". Auto-picks whichever has a key. */
     private String provider = "anthropic";
 
+    /**
+     * When true, the mock provider may serve questions/reports if no real
+     * provider is configured or all real providers fail. Meant for local
+     * development only — in production this stays false so users never
+     * receive fabricated questions or demo scores.
+     */
+    private boolean allowMock = false;
+
     private final Anthropic anthropic = new Anthropic();
     private final Gemini gemini = new Gemini();
 
     public String getProvider() { return provider; }
     public void setProvider(String provider) { this.provider = provider; }
+    public boolean isAllowMock() { return allowMock; }
+    public void setAllowMock(boolean allowMock) { this.allowMock = allowMock; }
     public Anthropic getAnthropic() { return anthropic; }
     public Gemini getGemini() { return gemini; }
 

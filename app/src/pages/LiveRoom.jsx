@@ -507,7 +507,7 @@ export const LiveRoom = () => {
                   </ul>
                   <div className="border-t border-white/10 p-3">
                     <div className="flex gap-2 rounded-xl border border-white/15 bg-white/5 p-1.5">
-                      <input value={msg} onChange={(e) => setMsg(e.target.value)} onKeyDown={(e) => e.key === "Enter" && send()} placeholder="Message…" className="flex-1 bg-transparent px-2 text-[13px] text-white placeholder:text-white/30 focus:outline-none" />
+                      <input value={msg} onChange={(e) => setMsg(e.target.value)} onKeyDown={(e) => e.key === "Enter" && send()} placeholder="Message…" maxLength={2000} className="flex-1 bg-transparent px-2 text-[13px] text-white placeholder:text-white/30 focus:outline-none" />
                       <button onClick={send} className="pill bg-white px-3 py-1.5 text-[11px] font-mono text-black">Send</button>
                     </div>
                   </div>

@@ -160,8 +160,12 @@ const Step1 = ({ data, update }) => (
   <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
     <Input label="Full name *" placeholder="Arjun Mehta" value={data.name || ""} onChange={(e) => update({ name: e.target.value })} />
     <Input label="City *" placeholder="Bengaluru" value={data.city || ""} onChange={(e) => update({ city: e.target.value })} />
-    <Input label="Email *" type="email" placeholder="arjun@example.com" value={data.email || ""} onChange={(e) => update({ email: e.target.value })} />
-    <Input label="Password * (min 8 chars)" type="password" placeholder="••••••••" value={data.password || ""} onChange={(e) => update({ password: e.target.value })} />
+    {!data.authed && (
+      <>
+        <Input label="Email *" type="email" placeholder="arjun@example.com" value={data.email || ""} onChange={(e) => update({ email: e.target.value })} />
+        <Input label="Password * (min 8 chars)" type="password" placeholder="••••••••" value={data.password || ""} onChange={(e) => update({ password: e.target.value })} />
+      </>
+    )}
     <Input label="Phone (optional)" placeholder="+91 ..." value={data.phone || ""} onChange={(e) => update({ phone: e.target.value })} />
     <Input label="Date of birth *" type="date" value={data.dob || ""} onChange={(e) => update({ dob: e.target.value })} />
     <AvatarUpload
@@ -303,10 +307,12 @@ const validateStep1 = (d) => {
   const errs = [];
   if (!d.name?.trim()) errs.push("Full name is required");
   if (!d.city?.trim()) errs.push("City is required");
-  if (!d.email?.trim()) errs.push("Email is required");
-  else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.email)) errs.push("Enter a valid email address");
-  if (!d.password) errs.push("Password is required");
-  else if (d.password.length < 8) errs.push("Password must be at least 8 characters");
+  if (!d.authed) {
+    if (!d.email?.trim()) errs.push("Email is required");
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.email)) errs.push("Enter a valid email address");
+    if (!d.password) errs.push("Password is required");
+    else if (d.password.length < 8) errs.push("Password must be at least 8 characters");
+  }
   if (!d.dob) errs.push("Date of birth is required");
   if (!d.avatarUrl) errs.push("Please upload a profile photo");
   return errs;
@@ -370,19 +376,22 @@ const STEPS = [
 
 export const DeveloperOnboarding = () => {
   const nav = useNavigate();
-  const { signup } = useAuth();
+  const { user, signup, refreshMe } = useAuth();
 
   const handleComplete = async (data) => {
-    // Step 1 of the wizard collects email + password + name; signup with that first.
-    if (!data.email || !data.password) {
-      throw new Error("Missing email/password — please complete step 1");
+    // Already-authenticated users (e.g. first-time Google sign-in) skip signup;
+    // step 1 of the wizard collects email + password only for new accounts.
+    if (!user) {
+      if (!data.email || !data.password) {
+        throw new Error("Missing email/password — please complete step 1");
+      }
+      await signup({
+        email: data.email,
+        password: data.password,
+        name: data.name || data.fullName || "Developer",
+        role: "DEVELOPER",
+      });
     }
-    await signup({
-      email: data.email,
-      password: data.password,
-      name: data.name || data.fullName || "Developer",
-      role: "DEVELOPER",
-    });
     persistRole("developer");
 
     // Then push profile fields to /api/me/profile
@@ -413,8 +422,15 @@ export const DeveloperOnboarding = () => {
     // Trigger verification email on first onboarding completion
     try { await api.post("/api/auth/send-verification"); } catch {}
 
+    // Refresh the cached profile so route guards see onboarding as complete.
+    try { await refreshMe(); } catch {}
+
     nav("/dashboard/developer");
   };
 
-  return <Wizard steps={STEPS} role="Developer" onComplete={handleComplete} />;
+  const initialData = user
+    ? { authed: true, name: user.name || "", email: user.email || "", avatarUrl: user.avatarUrl || undefined }
+    : {};
+
+  return <Wizard steps={STEPS} role="Developer" initialData={initialData} onComplete={handleComplete} />;
 };

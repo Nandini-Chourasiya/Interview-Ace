@@ -37,6 +37,7 @@ public class AiInterviewerService {
     private final MockAiProvider mockProvider;
     private final AiProperties props;
     private final AiReportService reportService;
+    private final AiConcurrencyGuard aiGuard;
 
     public AiInterviewerService(MockSessionRepository sessions,
                                 SessionMessageRepository messages,
@@ -46,7 +47,8 @@ public class AiInterviewerService {
                                 GeminiClient gemini,
                                 MockAiProvider mockProvider,
                                 AiProperties props,
-                                AiReportService reportService) {
+                                AiReportService reportService,
+                                AiConcurrencyGuard aiGuard) {
         this.sessions = sessions;
         this.messages = messages;
         this.reports = reports;
@@ -56,6 +58,7 @@ public class AiInterviewerService {
         this.mockProvider = mockProvider;
         this.props = props;
         this.reportService = reportService;
+        this.aiGuard = aiGuard;
     }
 
     /* ─────── Start a new AI session ─────── */
@@ -95,18 +98,28 @@ public class AiInterviewerService {
             throw ApiException.badRequest("Session is not in progress");
         }
 
-        // Save the user's answer
-        messages.save(new SessionMessage(sessionId, MessageSender.USER, req.answer()));
-
         int totalQuestions = totalQuestionsFor(s);
         List<SessionMessage> transcript = messages.findBySessionIdOrderByCreatedAtAsc(sessionId);
         long aiQuestionsAsked = transcript.stream().filter(m -> m.getSender() == MessageSender.AI).count();
+        long userAnswers = transcript.stream().filter(m -> m.getSender() == MessageSender.USER).count();
+
+        // Every question already has an answer → the interview is over; the
+        // session just hasn't been /end-ed yet. Reject instead of appending
+        // junk rows to the transcript on client retries/double-taps.
+        if (aiQuestionsAsked >= totalQuestions && userAnswers >= aiQuestionsAsked) {
+            throw ApiException.badRequest("Interview is already complete — request the report to finish.");
+        }
+
+        // Save the user's answer
+        messages.save(new SessionMessage(sessionId, MessageSender.USER, req.answer()));
 
         // If we just answered the last question, mark the session as done.
         if (aiQuestionsAsked >= totalQuestions) {
             // Finishing left to the /end call so report generation is explicit
             return new AiTurnResponse(sessionId, (int) aiQuestionsAsked, totalQuestions, null, true);
         }
+
+        transcript = messages.findBySessionIdOrderByCreatedAtAsc(sessionId);
 
         int nextQuestionNumber = (int) aiQuestionsAsked + 1;
         String nextQuestion = generateQuestion(s, transcript, nextQuestionNumber, totalQuestions);
@@ -171,16 +184,22 @@ public class AiInterviewerService {
         List<Map<String, String>> msgs = AiPrompts.buildMessagesForNextQuestion(transcript, qNum, total);
         // Provider priority: Gemini → Anthropic → mock
         if (props.useRealGemini()) {
-            try { return gemini.complete(system, msgs); }
+            try { return aiGuard.run(() -> gemini.complete(system, msgs)); }
             catch (Exception e) { log.warn("Gemini question generation failed (session {}, q{}): {}", s.getId(), qNum, e.getMessage()); }
         }
         if (props.useRealAnthropic()) {
-            try { return anthropic.complete(system, msgs); }
+            try { return aiGuard.run(() -> anthropic.complete(system, msgs)); }
             catch (Exception e) { log.warn("Anthropic question generation failed (session {}, q{}): {}", s.getId(), qNum, e.getMessage()); }
         }
-        if (props.useRealAi()) {
-            log.error("AI providers configured but all failed — falling back to MOCK question (session {}, q{})", s.getId(), qNum);
+        // Mock questions are dev-only: users must never receive fabricated
+        // interview content in production.
+        if (props.isAllowMock()) {
+            if (props.useRealAi()) {
+                log.error("AI providers configured but all failed — falling back to MOCK question (session {}, q{})", s.getId(), qNum);
+            }
+            return mockProvider.nextQuestion(s.getDomain(), qNum, transcript);
         }
-        return mockProvider.nextQuestion(s.getDomain(), qNum, transcript);
+        log.error("No AI provider available for question generation (session {}, q{})", s.getId(), qNum);
+        throw ApiException.serviceUnavailable("The AI interviewer is temporarily unavailable. Please try again in a few minutes.");
     }
 }

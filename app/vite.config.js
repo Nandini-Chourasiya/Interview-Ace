@@ -55,16 +55,21 @@ export default defineConfig({
     headers: SECURITY_HEADERS,
   },
   build: {
-    // Improve chunk splitting for better caching
+    // Improve chunk splitting for better caching. Function form — Vite 8's
+    // rolldown bundler doesn't accept the old object form of manualChunks.
     rollupOptions: {
       output: {
-        manualChunks: {
+        manualChunks(id) {
+          if (!id.includes("node_modules")) return undefined;
           // Keep React runtime in a stable vendor chunk
-          "vendor-react": ["react", "react-dom", "react-router-dom"],
+          if (/node_modules\/(react|react-dom|react-router|react-router-dom|scheduler)\//.test(id)) {
+            return "vendor-react";
+          }
           // Keep GSAP + Lenis together — only used on landing
-          "vendor-animation": ["gsap", "lenis"],
+          if (/node_modules\/(gsap|lenis)\//.test(id)) return "vendor-animation";
           // STOMP + SockJS for interview rooms
-          "vendor-stomp": ["@stomp/stompjs", "sockjs-client"],
+          if (/node_modules\/(@stomp\/stompjs|sockjs-client)\//.test(id)) return "vendor-stomp";
+          return undefined;
         },
       },
     },

@@ -51,6 +51,8 @@ public class AuthController {
     public record ResetPasswordRequest(@jakarta.validation.constraints.NotBlank String token,
                                        @jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(min = 8, max = 100) String newPassword) {}
     public record VerifyEmailRequest(@jakarta.validation.constraints.NotBlank String token) {}
+    public record ChangePasswordRequest(@jakarta.validation.constraints.NotBlank String currentPassword,
+                                        @jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(min = 8, max = 100) String newPassword) {}
 
     /** Always 204 — never reveals whether the email exists. */
     @PostMapping("/forgot-password")
@@ -62,6 +64,12 @@ public class AuthController {
     @PostMapping("/reset-password")
     public ResponseEntity<Void> resetPassword(@Valid @RequestBody ResetPasswordRequest req) {
         auth.resetPassword(req.token(), req.newPassword());
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/change-password")
+    public ResponseEntity<Void> changePassword(@Valid @RequestBody ChangePasswordRequest req) {
+        auth.changePassword(com.interviewace.security.CurrentUser.id(), req.currentPassword(), req.newPassword());
         return ResponseEntity.noContent().build();
     }
 

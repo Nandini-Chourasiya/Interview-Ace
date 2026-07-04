@@ -13,7 +13,7 @@ const ROLES = [
     eyebrow: "FOR DEVELOPERS",
     title: "I'm learning & practicing.",
     desc: "Drill with AI, book real pros, match with strangers. Track every score.",
-    bullets: ["3 free AI interviews / month", "Browse 500+ verified pros", "Stranger matching in ~30s"],
+    bullets: ["3 free AI interviews / month", "Browse verified pros", "Stranger matching in ~30s"],
     color: "var(--color-brand-lime)",
     ink: "#0a0a0a",
     to: "/onboarding/developer",

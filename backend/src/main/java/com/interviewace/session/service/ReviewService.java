@@ -19,8 +19,6 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.math.BigDecimal;
-import java.math.RoundingMode;
 
 @Service
 @Transactional
@@ -71,7 +69,7 @@ public class ReviewService {
         r.setRateeId(rateeId);
         r.setRating(dto.rating().shortValue());
         r.setBody(dto.body());
-        r = reviews.save(r);
+        r = reviews.saveAndFlush(r); // flush so the aggregate UPDATE below sees this review
 
         recomputeProfessionalRating(rateeId);
 
@@ -96,15 +94,10 @@ public class ReviewService {
     /* ─────────────── helpers ─────────────── */
 
     private void recomputeProfessionalRating(Long professionalId) {
-        var all = reviews.findByRateeIdOrderByCreatedAtDesc(professionalId);
-        if (all.isEmpty()) return;
-        double sum = all.stream().mapToInt(Review::getRating).sum();
-        BigDecimal avg = BigDecimal.valueOf(sum / all.size()).setScale(2, RoundingMode.HALF_UP);
-        proProfiles.findById(professionalId).ifPresent(p -> {
-            p.setRatingAvg(avg);
-            p.setReviewCount(all.size());
-            proProfiles.save(p);
-        });
+        // Single atomic UPDATE — no entity read-modify-write, so concurrent
+        // review submissions can't collide on the profile's @Version and roll
+        // back the review that was just inserted.
+        proProfiles.recomputeRatingAggregates(professionalId);
     }
 
     private ReviewDto toDto(Review r) {

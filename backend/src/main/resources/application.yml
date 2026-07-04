@@ -61,14 +61,27 @@ interviewace:
       - http://localhost:5173
       - http://127.0.0.1:5173
       - ${FRONTEND_URL:https://interviewace.example.com}
+  mail:
+    # Sender identity for outbound email. SMTP itself is enabled by setting
+    # SPRING_MAIL_HOST / SPRING_MAIL_PORT / SPRING_MAIL_USERNAME /
+    # SPRING_MAIL_PASSWORD; without a host, emails are logged instead.
+    from: ${MAIL_FROM:InterviewAce <no-reply@interviewace.app>}
   files:
     storage-root: ${FILES_ROOT:./data/files}
     public-base-url: ${FILES_PUBLIC_URL:http://localhost:8080/files}
   ai:
     provider: ${AI_PROVIDER:anthropic}
     # Gemini is the production provider. When GEMINI_API_KEY is set the AI
-    # service uses real Gemini calls for questions AND report scoring; with no
-    # key it falls back to the mock provider (local dev only).
+    # service uses real Gemini calls for questions AND report scoring. With no
+    # key configured the AI endpoints return 503 unless allow-mock is enabled
+    # (dev profile only).
+    allow-mock: ${AI_ALLOW_MOCK:false}
+    # Cap on request threads parked in blocking AI-provider calls at once;
+    # beyond it, callers get a fast 503 (AiConcurrencyGuard). Raise together
+    # with (a) Tomcat's thread pool (default 200) and (b) the AI provider's
+    # own rate/concurrency limits — this guard is the app-side half only.
+    max-concurrent-calls: ${AI_MAX_CONCURRENT_CALLS:64}
+    acquire-wait-ms: ${AI_ACQUIRE_WAIT_MS:2000}
     gemini:
       api-key: ${GEMINI_API_KEY:}
       # gemini-1.5-flash is retired on the public API and 404s (→ silent mock

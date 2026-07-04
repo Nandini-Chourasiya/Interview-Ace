@@ -34,12 +34,20 @@ public class PublicStatsController {
     @GetMapping
     public ResponseEntity<Map<String, Object>> stats() {
         if (cachedAt.isBefore(Instant.now().minusSeconds(60))) {
-            cache = Map.of(
-                "developers", users.countByRole(Role.DEVELOPER),
-                "professionals", users.countByRole(Role.PROFESSIONAL),
-                "sessionsCompleted", sessions.countByStatus(com.interviewace.ai.domain.SessionStatus.COMPLETED)
-            );
-            cachedAt = Instant.now();
+            // Serialise the refresh: this public endpoint sits behind the
+            // landing page, so on expiry many requests can arrive together —
+            // exactly one should recompute (3 DB queries) while the rest wait
+            // briefly and reuse its result.
+            synchronized (this) {
+                if (cachedAt.isBefore(Instant.now().minusSeconds(60))) {
+                    cache = Map.of(
+                        "developers", users.countByRole(Role.DEVELOPER),
+                        "professionals", users.countByRole(Role.PROFESSIONAL),
+                        "sessionsCompleted", sessions.countByStatus(com.interviewace.ai.domain.SessionStatus.COMPLETED)
+                    );
+                    cachedAt = Instant.now();
+                }
+            }
         }
         return ResponseEntity.ok(cache);
     }

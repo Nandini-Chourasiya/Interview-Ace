@@ -30,6 +30,9 @@ interviewace:
     client-id: ${GOOGLE_CLIENT_ID:238499688432-76ofd05m19e21u8ahds9coba19jv1erg.apps.googleusercontent.com}
   ai:
     provider: ${AI_PROVIDER:gemini}
+    # Local development may fall back to mock questions/reports when no real
+    # provider key is set. Production leaves this false (the default).
+    allow-mock: true
     gemini:
       # SECRET — never commit. Set GEMINI_API_KEY in your local env (.env / shell).
       # With no key set, the app falls back to MockAiProvider automatically.

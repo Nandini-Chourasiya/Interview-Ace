@@ -1,7 +1,9 @@
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Logo } from "@/components/ui/Logo";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { MetaTag } from "@/components/ui/MetaTag";
+import { api } from "@/lib/api";
 
 export const AuthLayout = ({
   children,
@@ -11,6 +13,16 @@ export const AuthLayout = ({
   brandColor = "var(--color-brand-lime)",
   brandInk = "#0a0a0a",
 }) => {
+  const [stats, setStats] = useState(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    api.get("/api/public/stats")
+      .then((s) => { if (!cancelled && s) setStats(s); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
+
   return (
     <main id="main-content" className="grid min-h-screen grid-cols-1 lg:grid-cols-12">
       {/* Left — brand panel */}
@@ -38,15 +50,17 @@ export const AuthLayout = ({
           )}
         </div>
 
-        {/* Honest beta stats */}
-        <div
-          className="relative grid grid-cols-3 gap-3 border-t border-current/15 pt-6 opacity-80"
-          aria-label="Platform statistics"
-        >
-          <Stat label="On waitlist" value="1.2k+" />
-          <Stat label="Verified pros" value="38" />
-          <Stat label="Sessions run" value="512+" />
-        </div>
+        {/* Live platform stats — hidden until real numbers arrive */}
+        {stats && (
+          <div
+            className="relative grid grid-cols-3 gap-3 border-t border-current/15 pt-6 opacity-80"
+            aria-label="Platform statistics"
+          >
+            <Stat label="Developers" value={stats.developers ?? 0} />
+            <Stat label="Verified pros" value={stats.professionals ?? 0} />
+            <Stat label="Sessions run" value={stats.sessionsCompleted ?? 0} />
+          </div>
+        )}
       </aside>
 
       {/* Right — form */}

@@ -4,6 +4,7 @@ import com.interviewace.ai.MockSessionRepository;
 import com.interviewace.ai.domain.MockSession;
 import com.interviewace.ai.domain.SessionType;
 import com.interviewace.common.ApiException;
+import com.interviewace.common.mail.Mailer;
 import com.interviewace.notification.NotificationService;
 import com.interviewace.notification.domain.NotificationType;
 import com.interviewace.payment.PaymentRepository;
@@ -15,6 +16,7 @@ import com.interviewace.payment.dto.PaymentDto;
 import com.interviewace.payment.dto.PaymentIntentResponse;
 import com.interviewace.payment.dto.VerifyPaymentRequest;
 import com.interviewace.user.ProfessionalProfileRepository;
+import com.interviewace.user.UserRepository;
 import com.interviewace.user.domain.ProfessionalProfile;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -42,19 +44,25 @@ public class PaymentService {
     private final RazorpayClient razorpay;
     private final RazorpayProperties razorpayProps;
     private final NotificationService notifications;
+    private final UserRepository users;
+    private final Mailer mailer;
 
     public PaymentService(PaymentRepository payments,
                           MockSessionRepository sessions,
                           ProfessionalProfileRepository proProfiles,
                           RazorpayClient razorpay,
                           RazorpayProperties razorpayProps,
-                          NotificationService notifications) {
+                          NotificationService notifications,
+                          UserRepository users,
+                          Mailer mailer) {
         this.payments = payments;
         this.sessions = sessions;
         this.proProfiles = proProfiles;
         this.razorpay = razorpay;
         this.razorpayProps = razorpayProps;
         this.notifications = notifications;
+        this.users = users;
+        this.mailer = mailer;
     }
 
     /** Developer initiates payment for a pro session. */
@@ -139,6 +147,16 @@ public class PaymentService {
             "₹" + (saved.getAmountPaise() / 100) + " for session #" + saved.getSessionId(),
             "/earnings"
         );
+        users.findById(saved.getPayerId()).ifPresent(payer -> mailer.send(
+            payer.getEmail(),
+            "Payment confirmation — InterviewAce",
+            "Hi " + payer.getName() + ",\n\n"
+                + "We received your payment of ₹" + (saved.getAmountPaise() / 100)
+                + " for session #" + saved.getSessionId() + ".\n"
+                + "Payment reference: " + saved.getRazorpayPaymentId() + "\n\n"
+                + "You can view your billing history any time from Settings → Billing.\n\n"
+                + "— InterviewAce"
+        ));
         return PaymentDto.from(saved);
     }
 
@@ -170,37 +188,41 @@ public class PaymentService {
 
     @Transactional(readOnly = true)
     public EarningsDto earnings(Long professionalId) {
-        List<Payment> successful = payments.findByPayeeIdAndStatus(professionalId, PaymentStatus.SUCCESS);
-        long total = successful.stream().mapToLong(Payment::getAmountPaise).sum();
-
         LocalDate today = LocalDate.now(ZoneOffset.UTC);
         Instant thisMonthStart = today.with(TemporalAdjusters.firstDayOfMonth())
             .atStartOfDay(ZoneOffset.UTC).toInstant();
         Instant lastMonthStart = today.minusMonths(1).with(TemporalAdjusters.firstDayOfMonth())
             .atStartOfDay(ZoneOffset.UTC).toInstant();
 
-        long thisMonth = successful.stream()
-            .filter(p -> p.getUpdatedAt().isAfter(thisMonthStart))
-            .mapToLong(Payment::getAmountPaise).sum();
-        long lastMonth = successful.stream()
-            .filter(p -> p.getUpdatedAt().isAfter(lastMonthStart) && p.getUpdatedAt().isBefore(thisMonthStart))
-            .mapToLong(Payment::getAmountPaise).sum();
+        long total = payments.sumAmountByPayeeAndStatus(professionalId, PaymentStatus.SUCCESS);
+        long thisMonth = payments.sumAmountByPayeeAndStatusBetween(
+            professionalId, PaymentStatus.SUCCESS, thisMonthStart, null);
+        long lastMonth = payments.sumAmountByPayeeAndStatusBetween(
+            professionalId, PaymentStatus.SUCCESS, lastMonthStart, thisMonthStart);
+        long count = payments.countByPayeeIdAndStatus(professionalId, PaymentStatus.SUCCESS);
 
-        // Pending payout = total minus what's already been paid out (stubbed = 0 for now)
-        return new EarningsDto(total, total, thisMonth, lastMonth, successful.size());
+        // Pending payout = total earned minus amounts already paid out. No
+        // payout mechanism exists yet, so paid-out is always 0 and pending
+        // intentionally equals total — revisit when the payout table is wired in.
+        return new EarningsDto(total, total, thisMonth, lastMonth, (int) count);
     }
 
     /** Enriched transaction rows for the professional's earnings table. */
     @Transactional(readOnly = true)
     public Page<com.interviewace.payment.dto.EarningTxnDto> earningTransactions(Long professionalId, int page, int size) {
-        return payments.findByPayeeIdOrderByCreatedAtDesc(professionalId, PageRequest.of(page, size))
+        Page<Payment> pageOfPayments = payments.findByPayeeIdOrderByCreatedAtDesc(professionalId, PageRequest.of(page, size));
+        // Batch-load referenced sessions in one query instead of one lookup per row.
+        List<Long> sessionIds = pageOfPayments.getContent().stream()
+            .map(Payment::getSessionId).filter(java.util.Objects::nonNull).distinct().toList();
+        var sessionById = new java.util.HashMap<Long, MockSession>();
+        for (MockSession s : sessions.findAllById(sessionIds)) sessionById.put(s.getId(), s);
+        return pageOfPayments
             .map(p -> {
                 String devName = "Developer";
                 String domain = "Mock";
                 Integer duration = null;
-                var sessionOpt = sessions.findById(p.getSessionId());
-                if (sessionOpt.isPresent()) {
-                    MockSession s = sessionOpt.get();
+                MockSession s = p.getSessionId() == null ? null : sessionById.get(p.getSessionId());
+                if (s != null) {
                     if (s.getDeveloper() != null && s.getDeveloper().getName() != null) {
                         devName = s.getDeveloper().getName();
                     }

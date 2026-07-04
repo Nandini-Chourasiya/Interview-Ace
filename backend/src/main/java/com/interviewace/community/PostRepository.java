@@ -10,6 +10,15 @@ import org.springframework.data.repository.query.Param;
 
 public interface PostRepository extends JpaRepository<Post, Long> {
 
+    /**
+     * Atomic vote-count adjustment (clamped at 0). Concurrent votes on the
+     * same post serialise on the row instead of racing a read-modify-write
+     * through the entity and silently losing increments.
+     */
+    @org.springframework.data.jpa.repository.Modifying(clearAutomatically = true)
+    @Query("UPDATE Post p SET p.upvoteCount = CASE WHEN p.upvoteCount + :delta < 0 THEN 0 ELSE p.upvoteCount + :delta END WHERE p.id = :id")
+    int adjustUpvoteCount(@Param("id") Long id, @Param("delta") int delta);
+
     Page<Post> findByPostTypeOrderByCreatedAtDesc(PostType type, Pageable pageable);
 
     Page<Post> findAllByOrderByUpvoteCountDescCreatedAtDesc(Pageable pageable);

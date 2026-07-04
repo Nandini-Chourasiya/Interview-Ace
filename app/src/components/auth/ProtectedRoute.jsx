@@ -1,5 +1,5 @@
 import { Navigate, useLocation } from "react-router-dom";
-import { useAuth } from "@/lib/auth";
+import { useAuth, needsOnboarding } from "@/lib/auth";
 
 /**
  * Wraps any route that requires authentication.
@@ -26,6 +26,18 @@ export const ProtectedRoute = ({ children, requiredRole }) => {
   // Not logged in → redirect to login, remember where they were headed
   if (!user) {
     return <Navigate to="/login" state={{ from: location }} replace />;
+  }
+
+  // Users who never completed onboarding (e.g. first-time Google sign-in) must
+  // finish it before reaching a dashboard. Only role-guarded routes are gated,
+  // so the onboarding routes themselves can never loop.
+  if (requiredRole && needsOnboarding(user)) {
+    return (
+      <Navigate
+        to={user.role?.toUpperCase() === "PROFESSIONAL" ? "/onboarding/professional" : "/onboarding/developer"}
+        replace
+      />
+    );
   }
 
   // Role mismatch: a developer trying to access the professional dashboard, etc.

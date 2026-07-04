@@ -65,10 +65,10 @@ public class SessionController {
     /** Send a chat message. Persists to history and broadcasts to the topic. */
     @PostMapping("/{id}/messages")
     public ResponseEntity<SessionChatLog.Entry> postMessage(@PathVariable Long id,
-                                                            @RequestBody Map<String, String> body) {
+                                                            @jakarta.validation.Valid @RequestBody com.interviewace.common.dto.SendMessageDto body) {
         var me = CurrentUser.get();
         sessions.detail(me.id(), id); // authz
-        String text = body.getOrDefault("body", "").trim();
+        String text = body.body().trim();
         if (text.isEmpty()) throw ApiException.badRequest("Message body required");
         SessionChatLog.Entry entry = chatLog.append(id, me.id(), me.name(), text);
         try {

@@ -17,8 +17,7 @@ const smoothScrollTo = (href) => (e) => {
   if (!target) return;
   e.preventDefault();
   const top = target.getBoundingClientRect().top + window.scrollY - 80;
-  if (window.__lenis) window.__lenis.scrollTo(top, { duration: 1.2 });
-  else window.scrollTo({ top, behavior: "smooth" });
+  window.scrollTo({ top, behavior: "smooth" });
 };
 
 export const PillNav = () => {

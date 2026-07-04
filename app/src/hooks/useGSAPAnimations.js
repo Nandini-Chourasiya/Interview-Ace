@@ -10,7 +10,6 @@ export const useGSAPAnimations = () => {
     const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     if (reduce) return;
 
-    // Wait for Lenis to be ready
     const init = () => {
       const ctx = gsap.context(() => {
 
@@ -149,7 +148,7 @@ export const useGSAPAnimations = () => {
       return ctx;
     };
 
-    // Slight delay to let Lenis + DOM settle
+    // Slight delay to let the DOM settle before measuring scroll triggers
     const timer = setTimeout(() => {
       const ctx = init();
       ScrollTrigger.refresh();

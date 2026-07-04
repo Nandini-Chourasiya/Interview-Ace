@@ -2,7 +2,6 @@ import { Suspense, lazy } from "react";
 import { Routes, Route, useLocation } from "react-router-dom";
 import { GoogleOAuthProvider } from "@react-oauth/google";
 import { useScrollReveal } from "@/hooks/useScrollReveal";
-import { useLenis } from "@/hooks/useLenis";
 import { Cursor } from "@/components/ui/Cursor";
 import { ScrollProgress } from "@/components/ui/ScrollProgress";
 import { ToastContainer } from "@/components/ui/Toast";
@@ -69,7 +68,6 @@ const P = ({ children, role }) => <ProtectedRoute requiredRole={role}>{children}
 export default function App() {
   const location = useLocation();
   useScrollReveal(location.pathname);
-  useLenis();
 
   const tree = (
     <AuthProvider>

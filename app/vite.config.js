@@ -65,8 +65,8 @@ export default defineConfig({
           if (/node_modules\/(react|react-dom|react-router|react-router-dom|scheduler)\//.test(id)) {
             return "vendor-react";
           }
-          // Keep GSAP + Lenis together — only used on landing
-          if (/node_modules\/(gsap|lenis)\//.test(id)) return "vendor-animation";
+          // GSAP — only used on landing
+          if (/node_modules\/gsap\//.test(id)) return "vendor-animation";
           // STOMP + SockJS for interview rooms
           if (/node_modules\/(@stomp\/stompjs|sockjs-client)\//.test(id)) return "vendor-stomp";
           return undefined;

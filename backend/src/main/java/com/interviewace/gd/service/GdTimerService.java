@@ -66,13 +66,23 @@ public class GdTimerService {
                 p.setLeftAt(now);
                 participants.save(p);
                 xp.awardXp(p.getUserId(), r.getXpReward(), "gd:" + r.getCategory());
-                notifications.notify(
-                    p.getUserId(),
-                    NotificationType.SESSION_COMPLETED,
-                    "GD discussion complete",
-                    "You earned +" + r.getXpReward() + " XP in: " + r.getTopic(),
-                    "/gd/rooms"
-                );
+                // Must not propagate: awardXp commits in its own REQUIRES_NEW
+                // transaction, so if a later notify() rolled back this outer
+                // transaction (room back to ACTIVE, leftAt back to null), the
+                // already-committed XP would be awarded AGAIN on the next
+                // 30-second sweep of the same "still expired" room.
+                try {
+                    notifications.notify(
+                        p.getUserId(),
+                        NotificationType.SESSION_COMPLETED,
+                        "GD discussion complete",
+                        "You earned +" + r.getXpReward() + " XP in: " + r.getTopic(),
+                        "/gd/rooms"
+                    );
+                } catch (Exception e) {
+                    log.warn("End-of-room notification for user {} (room {}) failed: {}",
+                        p.getUserId(), r.getId(), e.getMessage());
+                }
             }
             try {
                 broker.convertAndSend("/topic/gd/" + r.getId() + "/state",

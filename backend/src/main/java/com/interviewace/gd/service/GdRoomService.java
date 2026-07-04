@@ -37,19 +37,27 @@ public class GdRoomService {
     private final GdTopicRepository topics;
     private final UserRepository users;
     private final SimpMessagingTemplate broker;
+    private final org.springframework.transaction.support.TransactionTemplate joinTx;
 
     public GdRoomService(GdRoomRepository rooms,
                          GdParticipantRepository participants,
                          GdMessageRepository messages,
                          GdTopicRepository topics,
                          UserRepository users,
-                         SimpMessagingTemplate broker) {
+                         SimpMessagingTemplate broker,
+                         org.springframework.transaction.PlatformTransactionManager txManager) {
         this.rooms = rooms;
         this.participants = participants;
         this.messages = messages;
         this.topics = topics;
         this.users = users;
         this.broker = broker;
+        // Joins run in their own transaction that COMMITS while the join lock
+        // is still held — otherwise a second thread could acquire the lock and
+        // read a participant count that doesn't yet include the first join.
+        this.joinTx = new org.springframework.transaction.support.TransactionTemplate(txManager);
+        this.joinTx.setPropagationBehavior(
+            org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
     /* ─────── List rooms (lobby) ─────── */
@@ -72,6 +80,15 @@ public class GdRoomService {
         return list.stream().map(GdTopicDto::from).toList();
     }
 
+    /**
+     * Serialises the capacity-check → insert sequence for room joins. Without
+     * it, two users joining a nearly-full room in the same instant both pass
+     * the count check and overbook the room (TOCTOU). A JVM-level monitor is
+     * sufficient because the app is single-instance by design (see render.yaml);
+     * this mirrors the synchronized pattern in StrangerMatchService.join.
+     */
+    private final Object joinLock = new Object();
+
     /* ─────── Quick-join: find a room with capacity, or create a new one ─────── */
     public JoinResultDto quickJoin(Long userId, QuickJoinDto req) {
         validateDeveloper(userId);
@@ -79,24 +96,33 @@ public class GdRoomService {
         String category = req == null ? null : req.category();
         var joinable = rooms.findJoinable(category == null || category.isBlank() ? null : category);
 
-        for (GdRoom r : joinable) {
-            // already a participant? rejoin same room
-            if (participants.findByRoomIdAndUserIdAndLeftAtIsNull(r.getId(), userId).isPresent()) {
-                return new JoinResultDto(r.getId(), false, detailFor(r, userId));
-            }
-            long active = participants.countByRoomIdAndLeftAtIsNull(r.getId());
-            if (active < r.getMaxMembers()) {
-                addParticipant(r, userId);
-                broadcastState(r.getId());
-                return new JoinResultDto(r.getId(), false, detailFor(r, userId));
-            }
-        }
+        synchronized (joinLock) {
+            return joinTx.execute(tx -> {
+                // One query for all rooms the user is already in, instead of
+                // one membership lookup per candidate room.
+                var myActiveRoomIds = participants.findByUserIdAndLeftAtIsNull(userId).stream()
+                    .map(com.interviewace.gd.domain.GdParticipant::getRoomId)
+                    .collect(java.util.stream.Collectors.toSet());
+                for (GdRoom r : joinable) {
+                    // already a participant? rejoin same room
+                    if (myActiveRoomIds.contains(r.getId())) {
+                        return new JoinResultDto(r.getId(), false, detailFor(r, userId));
+                    }
+                    long active = participants.countByRoomIdAndLeftAtIsNull(r.getId());
+                    if (active < r.getMaxMembers()) {
+                        addParticipant(r, userId);
+                        broadcastState(r.getId());
+                        return new JoinResultDto(r.getId(), false, detailFor(r, userId));
+                    }
+                }
 
-        // No room available — create one
-        GdRoom created = createRoom(userId, category, null, null, null);
-        addParticipant(created, userId);
-        broadcastState(created.getId());
-        return new JoinResultDto(created.getId(), true, detailFor(created, userId));
+                // No room available — create one
+                GdRoom created = createRoom(userId, category, null, null, null);
+                addParticipant(created, userId);
+                broadcastState(created.getId());
+                return new JoinResultDto(created.getId(), true, detailFor(created, userId));
+            });
+        }
     }
 
     public JoinResultDto join(Long userId, Long roomId) {
@@ -105,14 +131,21 @@ public class GdRoomService {
         if (r.getStatus() == RoomStatus.ENDED) {
             throw ApiException.badRequest("Room already ended");
         }
-        if (participants.findByRoomIdAndUserIdAndLeftAtIsNull(roomId, userId).isPresent()) {
-            return new JoinResultDto(r.getId(), false, detailFor(r, userId));
+        JoinResultDto result;
+        synchronized (joinLock) {
+            result = joinTx.execute(tx -> {
+                if (participants.findByRoomIdAndUserIdAndLeftAtIsNull(roomId, userId).isPresent()) {
+                    return new JoinResultDto(r.getId(), false, detailFor(r, userId));
+                }
+                long active = participants.countByRoomIdAndLeftAtIsNull(roomId);
+                if (active >= r.getMaxMembers()) {
+                    throw ApiException.conflict("Room is full");
+                }
+                addParticipant(r, userId);
+                return null; // joined — build the response outside the lock
+            });
         }
-        long active = participants.countByRoomIdAndLeftAtIsNull(roomId);
-        if (active >= r.getMaxMembers()) {
-            throw ApiException.conflict("Room is full");
-        }
-        addParticipant(r, userId);
+        if (result != null) return result;
         broadcastState(roomId);
         return new JoinResultDto(roomId, false, detailFor(r, userId));
     }

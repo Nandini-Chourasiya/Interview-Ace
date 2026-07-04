@@ -7,7 +7,6 @@ import com.interviewace.user.domain.DeveloperProfile;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -29,25 +28,59 @@ public class XpService {
 
     private static final Logger log = LoggerFactory.getLogger(XpService.class);
 
+    /** Each level requires (level * XP_PER_LEVEL_STEP) more XP than the previous. */
+    static final int XP_PER_LEVEL_STEP = 200;
+    /** Safety valve for the level loop — nobody legitimately exceeds this. */
+    static final int MAX_LEVEL = 200;
+
     private final DeveloperProfileRepository profiles;
     private final NotificationService notifications;
     private final BadgeService badges;
     private final com.interviewace.xp.XpEventRepository events;
+    private final org.springframework.transaction.support.TransactionTemplate awardTx;
+
+    private static final int MAX_AWARD_ATTEMPTS = 3;
 
     public XpService(DeveloperProfileRepository profiles,
                      NotificationService notifications,
                      BadgeService badges,
-                     com.interviewace.xp.XpEventRepository events) {
+                     com.interviewace.xp.XpEventRepository events,
+                     org.springframework.transaction.PlatformTransactionManager txManager) {
         this.profiles = profiles;
         this.notifications = notifications;
         this.badges = badges;
         this.events = events;
+        // Each award attempt runs in its own transaction so an optimistic-lock
+        // conflict can be retried without poisoning the caller's transaction.
+        this.awardTx = new org.springframework.transaction.support.TransactionTemplate(txManager);
+        this.awardTx.setPropagationBehavior(
+            org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
-    /** Award XP to a developer. Returns updated profile (or null if user has no dev profile). */
-    @Transactional
+    /**
+     * Award XP to a developer. Returns updated profile (or null if user has no dev profile).
+     * DeveloperProfile carries a @Version column; when two awards race (e.g. an AI
+     * interview and a GD room finishing in the same second) the loser retries with a
+     * fresh read instead of surfacing a 500. Runs in its own transaction (REQUIRES_NEW),
+     * so an award survives even if the caller's surrounding transaction later fails.
+     */
     public DeveloperProfile awardXp(Long userId, int amount, String reason) {
         if (amount <= 0) return null;
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return awardTx.execute(tx -> doAward(userId, amount, reason));
+            } catch (org.springframework.dao.OptimisticLockingFailureException e) {
+                if (attempt >= MAX_AWARD_ATTEMPTS) {
+                    log.error("XP award lost after {} attempts (user {}, +{} for {})",
+                        attempt, userId, amount, reason);
+                    return null;
+                }
+                log.debug("XP award conflict for user {} (attempt {}), retrying", userId, attempt);
+            }
+        }
+    }
+
+    private DeveloperProfile doAward(Long userId, int amount, String reason) {
         DeveloperProfile p = profiles.findById(userId).orElse(null);
         if (p == null) return null;
 
@@ -108,11 +141,11 @@ public class XpService {
         int level = 1;
         int cumulative = 0;
         while (true) {
-            int needed = level * 200;
+            int needed = level * XP_PER_LEVEL_STEP;
             if (cumulative + needed > xp) return level;
             cumulative += needed;
             level++;
-            if (level > 200) return level; // safety
+            if (level > MAX_LEVEL) return level;
         }
     }
 
@@ -120,8 +153,8 @@ public class XpService {
     public static int xpToNextLevel(int xp) {
         int level = levelForXp(xp);
         int cumulative = 0;
-        for (int i = 1; i < level; i++) cumulative += i * 200;
-        int needToReach = cumulative + (level * 200);
+        for (int i = 1; i < level; i++) cumulative += i * XP_PER_LEVEL_STEP;
+        int needToReach = cumulative + (level * XP_PER_LEVEL_STEP);
         return Math.max(0, needToReach - xp);
     }
 }

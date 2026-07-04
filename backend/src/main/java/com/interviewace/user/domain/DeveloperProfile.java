@@ -15,6 +15,11 @@ public class DeveloperProfile extends BaseEntity {
     @Column(name = "user_id")
     private Long userId;
 
+    // Guards concurrent XP/streak updates against lost writes.
+    @Version
+    @Column(nullable = false)
+    private long version;
+
     @Column(length = 160)
     private String headline;
 

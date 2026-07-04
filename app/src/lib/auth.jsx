@@ -98,7 +98,12 @@ export function needsOnboarding(u) {
   if (!u?.role) return false;
   const role = String(u.role).toUpperCase();
   if (role === "DEVELOPER" && "developer" in u) {
-    return !(u.developer?.targetRole || u.developer?.headline);
+    // Check fields the developer wizard is guaranteed to persist (domain,
+    // experience level, bio are required steps). targetRole/headline are
+    // optional — keying on them alone bounced fully-onboarded users back
+    // into the wizard forever.
+    const d = u.developer;
+    return !(d?.domain || d?.currentLevel || d?.bio || d?.targetRole || d?.headline);
   }
   if (role === "PROFESSIONAL" && "professional" in u) {
     return !u.professional?.headline;

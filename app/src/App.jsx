@@ -89,9 +89,13 @@ export default function App() {
                 <Route path="/reset-password"      element={<ResetPassword />} />
                 <Route path="/verify-email"        element={<VerifyEmail />} />
 
-                {/* ── Onboarding (needs to be post-signup, no strict role guard) */}
-                <Route path="/onboarding/developer"     element={<P><DeveloperOnboarding /></P>} />
-                <Route path="/onboarding/professional"  element={<P><ProfessionalOnboarding /></P>} />
+                {/* ── Onboarding — public ON PURPOSE: email signups are
+                    unauthenticated until step 1 completes (the wizard collects
+                    email+password and calls signup itself). A ProtectedRoute
+                    here bounces new users to /login before they can register.
+                    Already-authenticated (Google) users pass through fine. */}
+                <Route path="/onboarding/developer"     element={<DeveloperOnboarding />} />
+                <Route path="/onboarding/professional"  element={<ProfessionalOnboarding />} />
 
                 {/* ── Developer ──────────────────────────────────────────── */}
                 <Route path="/dashboard/developer"      element={<P role="DEVELOPER"><DeveloperDashboard /></P>} />

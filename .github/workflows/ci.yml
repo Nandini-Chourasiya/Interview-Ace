@@ -40,33 +40,7 @@ jobs:
       - name: Build
         run: npm run build
 
-  # Vercel's Hobby plan blocks Git-integration deploys (and even deploy
-  # hooks) for commits authored by collaborators who aren't members of the
-  # Vercel project. CLI deploys authenticated with the project owner's
-  # token have no commit-author check, so CI deploys main this way after
-  # both build jobs pass. Requires repo secrets VERCEL_TOKEN,
-  # VERCEL_ORG_ID and VERCEL_PROJECT_ID; silently skipped when unset.
-  deploy-frontend:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [frontend, backend]
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: app
-    env:
-      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-      - name: Deploy to Vercel (production)
-        run: |
-          if [ -z "$VERCEL_TOKEN" ]; then
-            echo "VERCEL_TOKEN secret not set — skipping deploy"
-            exit 0
-          fi
-          npx vercel@latest pull --yes --environment=production --token="$VERCEL_TOKEN"
-          npx vercel@latest deploy --prod --token="$VERCEL_TOKEN"
+# Deployment model (Vercel Hobby plan): Vercel only auto-deploys commits
+# authored by the project owner. All changes therefore land on main via
+# pull requests that the owner merges — the merge commit is theirs, so
+# every merged PR deploys automatically. Do not push directly to main.

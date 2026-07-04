@@ -39,3 +39,23 @@ jobs:
         run: npm audit --audit-level=high
       - name: Build
         run: npm run build
+
+  # Vercel's Hobby plan blocks auto-deploys of commits authored by
+  # collaborators who aren't members of the Vercel project. A deploy hook
+  # has no commit-author context, so triggering it here deploys main
+  # regardless of who pushed. Requires the VERCEL_DEPLOY_HOOK repo secret;
+  # silently skipped when the secret isn't set.
+  deploy-frontend:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [frontend, backend]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Vercel deploy hook
+        env:
+          HOOK: ${{ secrets.VERCEL_DEPLOY_HOOK }}
+        run: |
+          if [ -n "$HOOK" ]; then
+            curl -sf -X POST "$HOOK" > /dev/null && echo "Vercel deploy triggered"
+          else
+            echo "VERCEL_DEPLOY_HOOK secret not set — skipping"
+          fi

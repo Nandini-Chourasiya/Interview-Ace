@@ -5,7 +5,10 @@ import com.interviewace.payment.domain.PaymentStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -20,4 +23,21 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
     Page<Payment> findByPayeeIdOrderByCreatedAtDesc(Long payeeId, Pageable pageable);
 
     List<Payment> findByPayeeIdAndStatus(Long payeeId, PaymentStatus status);
+
+    // SQL aggregates — avoids loading a professional's whole payment history
+    // into memory just to sum it.
+    @Query("SELECT COALESCE(SUM(p.amountPaise), 0) FROM Payment p WHERE p.payeeId = :payeeId AND p.status = :status")
+    long sumAmountByPayeeAndStatus(@Param("payeeId") Long payeeId, @Param("status") PaymentStatus status);
+
+    @Query("""
+        SELECT COALESCE(SUM(p.amountPaise), 0) FROM Payment p
+        WHERE p.payeeId = :payeeId AND p.status = :status
+          AND p.updatedAt >= :from AND (:to IS NULL OR p.updatedAt < :to)
+        """)
+    long sumAmountByPayeeAndStatusBetween(@Param("payeeId") Long payeeId,
+                                          @Param("status") PaymentStatus status,
+                                          @Param("from") Instant from,
+                                          @Param("to") Instant to);
+
+    long countByPayeeIdAndStatus(Long payeeId, PaymentStatus status);
 }

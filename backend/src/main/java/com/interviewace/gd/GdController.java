@@ -85,7 +85,7 @@ public class GdController {
      */
     @PostMapping("/rooms/{id}/messages")
     public ResponseEntity<GdMessageDto> postMessage(@PathVariable Long id,
-                                                    @RequestBody java.util.Map<String, String> body) {
-        return ResponseEntity.ok(gd.postMessage(CurrentUser.id(), id, body.getOrDefault("body", "")));
+                                                    @Valid @RequestBody com.interviewace.common.dto.SendMessageDto body) {
+        return ResponseEntity.ok(gd.postMessage(CurrentUser.id(), id, body.body()));
     }
 }

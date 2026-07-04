@@ -1,0 +1,20 @@
+version: 2
+updates:
+  # Backend Java dependencies — no CVE scanner runs in the Maven build,
+  # so Dependabot is the vulnerability-alert channel for the backend.
+  - package-ecosystem: maven
+    directory: /backend
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: npm
+    directory: /app
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

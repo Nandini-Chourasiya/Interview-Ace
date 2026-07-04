@@ -5,8 +5,13 @@ spring:
     password: ${DATABASE_PASSWORD}
     driver-class-name: org.postgresql.Driver
     hikari:
-      maximum-pool-size: 10
-      minimum-idle: 2
+      # Env-driven so pool size can be tuned without a redeploy-worthy code
+      # change. IMPORTANT: this must be coordinated with the Postgres
+      # provider's connection ceiling (Supabase's pooler has its own limit) —
+      # set DB_POOL_SIZE only after checking that limit, and remember it is
+      # PER APP INSTANCE if the app ever scales beyond one.
+      maximum-pool-size: ${DB_POOL_SIZE:30}
+      minimum-idle: ${DB_POOL_MIN_IDLE:2}
       # Supabase closes idle connections; recycle before that to avoid stale-conn errors.
       max-lifetime: 1700000
       connection-timeout: 30000
@@ -16,6 +21,10 @@ spring:
       ddl-auto: validate
 
 logging:
+  # Include the per-request correlation id (set by RequestIdFilter, echoed to
+  # clients as X-Request-Id) in every log line.
+  pattern:
+    console: "%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %-5level [%X{requestId:-}] %logger{36} - %msg%n"
   level:
     root: INFO
     com.interviewace: INFO

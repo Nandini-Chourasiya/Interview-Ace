@@ -45,6 +45,7 @@ public class ProfessionalSearchService {
         // who never finished onboarding (no headline / no rate) must not appear.
         StringBuilder where = new StringBuilder(
             " WHERE u.role = :role AND p.available = true "
+            + " AND (u.pausedUntil IS NULL OR u.pausedUntil < CURRENT_TIMESTAMP) "
             + " AND p.headline IS NOT NULL AND p.headline <> '' "
             + " AND p.hourlyRatePaise > 0 ");
         Map<String, Object> params = new HashMap<>();

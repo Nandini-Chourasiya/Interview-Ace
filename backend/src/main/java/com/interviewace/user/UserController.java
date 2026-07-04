@@ -23,13 +23,16 @@ public class UserController {
     private final FileStorageService files;
     private final StatsService stats;
     private final AvailabilityService availability;
+    private final com.interviewace.user.service.AccountDeletionService accountDeletion;
 
     public UserController(UserService userService, FileStorageService files, StatsService stats,
-                          AvailabilityService availability) {
+                          AvailabilityService availability,
+                          com.interviewace.user.service.AccountDeletionService accountDeletion) {
         this.userService = userService;
         this.files = files;
         this.stats = stats;
         this.availability = availability;
+        this.accountDeletion = accountDeletion;
     }
 
     @GetMapping
@@ -62,6 +65,21 @@ public class UserController {
         String url = files.saveResume(uid, file);
         userService.updateResumeUrl(uid, url);
         return Map.of("resumeUrl", url);
+    }
+
+    @DeleteMapping("/avatar")
+    public void removeAvatar() {
+        userService.removeAvatar(CurrentUser.id());
+    }
+
+    @PostMapping("/pause")
+    public void pause() {
+        userService.pause(CurrentUser.id(), 7);
+    }
+
+    @DeleteMapping
+    public void deleteAccount() {
+        accountDeletion.deleteAccount(CurrentUser.id());
     }
 
     // ─── Weekly availability (professionals) ─────────────────────────────────

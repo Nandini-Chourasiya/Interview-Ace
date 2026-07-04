@@ -30,6 +30,9 @@ public class User extends BaseEntity {
     @Column(name = "email_verified", nullable = false)
     private boolean emailVerified = false;
 
+    @Column(name = "paused_until")
+    private java.time.Instant pausedUntil;
+
     public Long getId() { return id; }
     public String getEmail() { return email; }
     public void setEmail(String email) { this.email = email; }
@@ -43,4 +46,6 @@ public class User extends BaseEntity {
     public void setAvatarUrl(String avatarUrl) { this.avatarUrl = avatarUrl; }
     public boolean isEmailVerified() { return emailVerified; }
     public void setEmailVerified(boolean emailVerified) { this.emailVerified = emailVerified; }
+    public java.time.Instant getPausedUntil() { return pausedUntil; }
+    public void setPausedUntil(java.time.Instant pausedUntil) { this.pausedUntil = pausedUntil; }
 }

@@ -188,6 +188,16 @@ public class AuthService {
         refreshTokens.revokeAllForUser(user.getId());
     }
 
+    /** Change password for a logged-in user after verifying the current one. */
+    public void changePassword(Long userId, String currentPassword, String newPassword) {
+        User user = users.findById(userId).orElseThrow(() -> ApiException.notFound("User"));
+        if (!encoder.matches(currentPassword, user.getPasswordHash())) {
+            throw ApiException.unauthorized("Current password is incorrect");
+        }
+        user.setPasswordHash(encoder.encode(newPassword));
+        users.save(user);
+    }
+
     public void sendVerification(Long userId) {
         User user = users.findById(userId).orElseThrow(() -> ApiException.notFound("User"));
         if (user.isEmailVerified()) return;

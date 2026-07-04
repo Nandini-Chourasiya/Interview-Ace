@@ -57,7 +57,7 @@ export const VerifyEmail = () => {
   const resendVerification = async () => {
     setResending(true);
     try {
-      await api.post("/api/auth/resend-verification");
+      await api.post("/api/auth/send-verification");
       setResendSent(true);
     } catch {
       setResendSent(true); // Still show success — avoid leaking whether email exists

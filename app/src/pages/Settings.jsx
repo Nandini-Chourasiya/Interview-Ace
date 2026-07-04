@@ -73,7 +73,7 @@ export const Settings = () => {
   const role = useRole();
   const nav = useNavigate();
   const confirmDialog = useConfirm();
-  const { user: authUser, refreshMe } = useAuth();
+  const { user: authUser, refreshMe, logout } = useAuth();
   const [section, setSection] = useState(0);
   const isPro = role === "professional";
   const fileInputRef = useRef(null);
@@ -220,9 +220,11 @@ export const Settings = () => {
     if (!ok) return;
     try {
       await api.del("/api/me");
-      toast.error("Account scheduled for deletion in 30 days.");
+      toast.success("Your account and all data have been deleted.");
+      await logout();
+      nav("/", { replace: true });
     } catch {
-      toast.error("Could not schedule deletion — contact support.");
+      toast.error("Could not delete your account — contact support.");
     }
   };
 

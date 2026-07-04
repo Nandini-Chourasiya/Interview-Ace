@@ -61,11 +61,16 @@ export const StrangerMatch = () => {
   }, []);
   const unsubRef = useRef(null);
 
+  // Give up after this long with nobody to pair with — better an honest
+  // "no one's online" than an endless spinner.
+  const SEARCH_TIMEOUT_SEC = 30;
+
   useEffect(() => {
     if (phase !== "queue") return;
     const id = setInterval(() => setWaitSec((s) => s + 1), 1000);
     let cancelled = false;
     let pollId = null;
+    let timeoutId = null;
 
     // A re-mount (StrictMode) cancels any pending leave from the prior cleanup.
     cancelPendingQueueLeave();
@@ -73,9 +78,21 @@ export const StrangerMatch = () => {
     const onMatched = (m) => {
       if (cancelled || !m) return;
       cancelPendingQueueLeave();
+      clearTimeout(timeoutId);
       setMatchedSession(m);
       setPhase("matched");
     };
+
+    // No partner within the window → leave the queue and say so honestly.
+    timeoutId = setTimeout(() => {
+      if (cancelled) return;
+      cancelled = true;
+      if (pollId) clearInterval(pollId);
+      unsubRef.current?.();
+      api.del("/api/stranger/queue").catch(() => {});
+      toast.info("No one is online right now — please try again in a while.");
+      setPhase("pre");
+    }, SEARCH_TIMEOUT_SEC * 1000);
 
     (async () => {
       try {
@@ -117,6 +134,7 @@ export const StrangerMatch = () => {
     return () => {
       cancelled = true;
       clearInterval(id);
+      clearTimeout(timeoutId);
       if (pollId) clearInterval(pollId);
       unsubRef.current?.();
       // Defer the leave — a quick remount cancels it; a real exit lets it run.

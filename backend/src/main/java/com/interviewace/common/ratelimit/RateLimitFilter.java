@@ -14,10 +14,11 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
+
 import java.io.IOException;
 import java.time.Duration;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
 
 /**
  * In-memory rate limiter using Bucket4j. Limits applied:
@@ -35,7 +36,17 @@ public class RateLimitFilter extends OncePerRequestFilter {
     private static final Logger log = LoggerFactory.getLogger(RateLimitFilter.class);
 
     private final JwtService jwt;
-    private final ConcurrentMap<String, Bucket> buckets = new ConcurrentHashMap<>();
+
+    /**
+     * Buckets are evicted after 10 minutes without access. A bucket's whole
+     * refill window is 1 minute, so eviction can never make a client's limit
+     * stricter — it only stops the map growing one entry per distinct IP/user
+     * ever seen over a long-running instance's lifetime.
+     */
+    private final Cache<String, Bucket> buckets = Caffeine.newBuilder()
+        .expireAfterAccess(Duration.ofMinutes(10))
+        .maximumSize(100_000)
+        .build();
 
     public RateLimitFilter(JwtService jwt) {
         this.jwt = jwt;
@@ -66,29 +77,36 @@ public class RateLimitFilter extends OncePerRequestFilter {
         chain.doFilter(req, res);
     }
 
+    // Per-minute request limits (see class javadoc for rationale)
+    private static final int AUTH_PER_MIN = 10;
+    private static final int WEBHOOK_PER_MIN = 60;
+    private static final int ANON_PER_MIN = 60;
+    private static final int USER_WRITE_PER_MIN = 60;
+    private static final int USER_READ_PER_MIN = 200;
+
     private Bucket bucketFor(HttpServletRequest req) {
         String path = req.getRequestURI();
         String ip = clientIp(req);
 
         // Auth endpoints: strict per-IP limit
         if (path.startsWith("/api/auth/")) {
-            return buckets.computeIfAbsent("auth:" + ip, k -> newBucket(10, Duration.ofMinutes(1)));
+            return buckets.get("auth:" + ip, k -> newBucket(AUTH_PER_MIN, Duration.ofMinutes(1)));
         }
         // Razorpay webhook
         if (path.equals("/api/payments/webhook")) {
-            return buckets.computeIfAbsent("webhook:" + ip, k -> newBucket(60, Duration.ofMinutes(1)));
+            return buckets.get("webhook:" + ip, k -> newBucket(WEBHOOK_PER_MIN, Duration.ofMinutes(1)));
         }
 
         Long userId = tryExtractUserId(req);
         if (userId == null) {
-            return buckets.computeIfAbsent("anon:" + ip, k -> newBucket(60, Duration.ofMinutes(1)));
+            return buckets.get("anon:" + ip, k -> newBucket(ANON_PER_MIN, Duration.ofMinutes(1)));
         }
 
         // Authenticated user
         boolean isWrite = !"GET".equalsIgnoreCase(req.getMethod());
         String key = (isWrite ? "write:" : "read:") + userId;
-        int capacity = isWrite ? 60 : 200;
-        return buckets.computeIfAbsent(key, k -> newBucket(capacity, Duration.ofMinutes(1)));
+        int capacity = isWrite ? USER_WRITE_PER_MIN : USER_READ_PER_MIN;
+        return buckets.get(key, k -> newBucket(capacity, Duration.ofMinutes(1)));
     }
 
     private Long tryExtractUserId(HttpServletRequest req) {

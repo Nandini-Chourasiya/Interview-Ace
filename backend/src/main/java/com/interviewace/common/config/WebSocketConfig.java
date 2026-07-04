@@ -36,8 +36,9 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
         patterns.add("http://localhost:*");
         patterns.add("http://127.0.0.1:*");
         patterns.add("http://192.168.*:*");
-        // Vercel deployments (production + preview URLs both end in .vercel.app).
-        patterns.add("https://*.vercel.app");
+        // NOTE: no https://*.vercel.app wildcard — same reasoning as CorsConfig:
+        // anyone can register a free vercel.app subdomain, so production origins
+        // come only from interviewace.cors.allowed-origins (FRONTEND_URL).
         for (String s : allowedOrigins) {
             if (s != null && !s.isBlank()) patterns.add(s.trim());
         }

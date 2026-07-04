@@ -90,9 +90,17 @@ public class FileStorageService {
         }
     }
 
+    /**
+     * Extracts the file extension from a client-supplied filename. The result
+     * is used to build an on-disk path, so it is strictly whitelisted to
+     * short alphanumerics — anything else (path separators, dots, "..")
+     * yields an empty extension instead of reaching the filesystem.
+     */
     private String extensionOf(String name) {
         if (name == null) return "";
         int idx = name.lastIndexOf('.');
-        return (idx < 0 || idx == name.length() - 1) ? "" : name.substring(idx + 1).toLowerCase(Locale.ROOT);
+        if (idx < 0 || idx == name.length() - 1) return "";
+        String ext = name.substring(idx + 1).toLowerCase(Locale.ROOT);
+        return ext.matches("[a-z0-9]{1,10}") ? ext : "";
     }
 }

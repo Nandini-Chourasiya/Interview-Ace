@@ -1,6 +1,5 @@
 package com.interviewace.xp.service;
 
-import com.interviewace.user.UserRepository;
 import com.interviewace.user.domain.User;
 import com.interviewace.xp.dto.LeaderboardEntryDto;
 import jakarta.persistence.EntityManager;
@@ -8,23 +7,16 @@ import jakarta.persistence.TypedQuery;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 @Service
 @Transactional(readOnly = true)
 public class LeaderboardService {
 
     private final EntityManager em;
-    private final UserRepository users;
-    private final com.interviewace.xp.XpEventRepository events;
 
-    public LeaderboardService(EntityManager em, UserRepository users,
-                              com.interviewace.xp.XpEventRepository events) {
+    public LeaderboardService(EntityManager em) {
         this.em = em;
-        this.users = users;
-        this.events = events;
     }
 
     /**
@@ -33,32 +25,31 @@ public class LeaderboardService {
      * as the window slides. Domain filter applies to the user's profile domain.
      */
     public List<LeaderboardEntryDto> topSince(String domain, java.time.Instant since, int limit, Long viewerId) {
-        List<Object[]> sums = events.sumsSince(since);
-        if (sums.isEmpty()) return List.of();
-
-        var ids = sums.stream().map(r -> (Long) r[0]).toList();
-        String jpql = "SELECT u, p FROM User u JOIN DeveloperProfile p ON p.userId = u.id WHERE u.id IN :ids";
-        Map<Long, Object[]> byId = new HashMap<>();
-        for (Object[] row : em.createQuery(jpql, Object[].class).setParameter("ids", ids).getResultList()) {
-            byId.put(((User) row[0]).getId(), row);
-        }
+        // Domain filter and LIMIT are pushed into the database — pulling every
+        // user's window sum into the JVM scales with xp_event volume, not with
+        // the page size actually requested.
+        boolean hasDomain = domain != null && !domain.isBlank();
+        String jpql = "SELECT u, p, SUM(e.amount) FROM XpEvent e "
+            + "JOIN User u ON u.id = e.userId "
+            + "JOIN DeveloperProfile p ON p.userId = e.userId "
+            + "WHERE e.createdAt >= :since "
+            + (hasDomain ? "AND lower(p.domain) = :domain " : "")
+            + "GROUP BY u, p ORDER BY SUM(e.amount) DESC, u.id ASC";
+        TypedQuery<Object[]> q = em.createQuery(jpql, Object[].class).setParameter("since", since);
+        if (hasDomain) q.setParameter("domain", domain.toLowerCase());
+        q.setMaxResults(limit);
 
         var out = new java.util.ArrayList<LeaderboardEntryDto>();
         int rank = 1;
-        for (Object[] sum : sums) {
-            Object[] row = byId.get((Long) sum[0]);
-            if (row == null) continue; // not a developer (no profile)
+        for (Object[] row : q.getResultList()) {
             User u = (User) row[0];
             var p = (com.interviewace.user.domain.DeveloperProfile) row[1];
-            if (domain != null && !domain.isBlank()
-                && (p.getDomain() == null || !p.getDomain().equalsIgnoreCase(domain))) continue;
             out.add(new LeaderboardEntryDto(
                 rank++, u.getId(), u.getName(), u.getAvatarUrl(),
-                ((Number) sum[1]).intValue(),   // XP earned within the window
+                ((Number) row[2]).intValue(),   // XP earned within the window
                 p.getLevel(), p.getTotalSessions(), p.getStreakDays(), p.getDomain(),
                 u.getId().equals(viewerId)
             ));
-            if (out.size() >= limit) break;
         }
         return out;
     }

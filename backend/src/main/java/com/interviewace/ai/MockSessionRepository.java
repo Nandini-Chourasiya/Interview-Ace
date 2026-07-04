@@ -34,4 +34,7 @@ public interface MockSessionRepository extends JpaRepository<MockSession, Long> 
     List<MockSession> findByProfessionalIdAndStatusIn(Long professionalId, List<SessionStatus> statuses);
 
     long countByProfessionalId(Long professionalId);
+
+    List<MockSession> findByStatusAndReminderSentFalseAndScheduledAtBetween(
+        SessionStatus status, java.time.Instant from, java.time.Instant to);
 }

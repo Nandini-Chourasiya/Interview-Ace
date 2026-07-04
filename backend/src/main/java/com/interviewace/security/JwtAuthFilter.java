@@ -20,9 +20,11 @@ import java.util.List;
 public class JwtAuthFilter extends OncePerRequestFilter {
 
     private final JwtService jwtService;
+    private final com.interviewace.common.PresenceTracker presence;
 
-    public JwtAuthFilter(JwtService jwtService) {
+    public JwtAuthFilter(JwtService jwtService, com.interviewace.common.PresenceTracker presence) {
         this.jwtService = jwtService;
+        this.presence = presence;
     }
 
     @Override
@@ -40,6 +42,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                 );
                 auth.setDetails(new WebAuthenticationDetailsSource().buildDetails(req));
                 SecurityContextHolder.getContext().setAuthentication(auth);
+                presence.touch(p.id()); // real-time "online now" tracking
             } catch (JwtException | IllegalArgumentException ex) {
                 // invalid token — leave context anonymous; security rules decide.
                 SecurityContextHolder.clearContext();

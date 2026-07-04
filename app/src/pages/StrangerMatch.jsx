@@ -42,17 +42,17 @@ export const StrangerMatch = () => {
 
   const [matchedSession, setMatchedSession] = useState(null);
   // Real platform numbers — no fabricated marketing metrics.
-  const [liveStats, setLiveStats] = useState({ waiting: 0, developers: 0 });
+  const [liveStats, setLiveStats] = useState({ waiting: 0, online: 0 });
 
   useEffect(() => {
     let cancelled = false;
     const tick = async () => {
       try {
-        const [pub, q] = await Promise.all([
-          api.get("/api/public/stats").catch(() => ({})),
-          api.get("/api/stranger/stats").catch(() => ({})),
-        ]);
-        if (!cancelled) setLiveStats({ waiting: q.waiting ?? 0, developers: pub.developers ?? 0 });
+        // Both numbers come from /api/stranger/stats: queue depth plus users
+        // active in the last few minutes (real-time presence, not the
+        // lifetime registered count).
+        const q = await api.get("/api/stranger/stats").catch(() => ({}));
+        if (!cancelled) setLiveStats({ waiting: q.waiting ?? 0, online: q.online ?? 0 });
       } catch { /* cosmetic */ }
     };
     tick();
@@ -172,8 +172,8 @@ export const StrangerMatch = () => {
                 <p className="display mt-1 text-[20px]">{liveStats.waiting}</p>
               </div>
               <div className="hidden lg:block text-right">
-                <p className="eyebrow text-ink-3">Developers on platform</p>
-                <p className="display mt-1 text-[20px]">{liveStats.developers.toLocaleString()}</p>
+                <p className="eyebrow text-ink-3">Online now</p>
+                <p className="display mt-1 text-[20px]">{liveStats.online.toLocaleString()}</p>
               </div>
               <Button size="lg" onClick={() => setPhase("queue")} iconRight={<Arrow />}>Find a partner</Button>
             </div>

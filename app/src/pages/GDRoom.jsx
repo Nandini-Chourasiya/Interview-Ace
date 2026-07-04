@@ -563,6 +563,7 @@ export const GDRoom = () => {
                   onChange={(e) => setInput(e.target.value)}
                   onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendChat(); } }}
                   placeholder="Message everyone…"
+                  maxLength={2000}
                   className="flex-1 bg-transparent text-[12.5px] text-white placeholder:text-white/30 focus:outline-none"
                 />
                 <button

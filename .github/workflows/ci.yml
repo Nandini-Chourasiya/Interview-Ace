@@ -40,22 +40,33 @@ jobs:
       - name: Build
         run: npm run build
 
-  # Vercel's Hobby plan blocks auto-deploys of commits authored by
-  # collaborators who aren't members of the Vercel project. A deploy hook
-  # has no commit-author context, so triggering it here deploys main
-  # regardless of who pushed. Requires the VERCEL_DEPLOY_HOOK repo secret;
-  # silently skipped when the secret isn't set.
+  # Vercel's Hobby plan blocks Git-integration deploys (and even deploy
+  # hooks) for commits authored by collaborators who aren't members of the
+  # Vercel project. CLI deploys authenticated with the project owner's
+  # token have no commit-author check, so CI deploys main this way after
+  # both build jobs pass. Requires repo secrets VERCEL_TOKEN,
+  # VERCEL_ORG_ID and VERCEL_PROJECT_ID; silently skipped when unset.
   deploy-frontend:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: [frontend, backend]
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
     steps:
-      - name: Trigger Vercel deploy hook
-        env:
-          HOOK: ${{ secrets.VERCEL_DEPLOY_HOOK }}
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Deploy to Vercel (production)
         run: |
-          if [ -n "$HOOK" ]; then
-            curl -sf -X POST "$HOOK" > /dev/null && echo "Vercel deploy triggered"
-          else
-            echo "VERCEL_DEPLOY_HOOK secret not set — skipping"
+          if [ -z "$VERCEL_TOKEN" ]; then
+            echo "VERCEL_TOKEN secret not set — skipping deploy"
+            exit 0
           fi
+          npx vercel@latest pull --yes --environment=production --token="$VERCEL_TOKEN"
+          npx vercel@latest deploy --prod --token="$VERCEL_TOKEN"

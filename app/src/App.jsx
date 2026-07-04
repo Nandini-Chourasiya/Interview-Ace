@@ -22,7 +22,6 @@ const ForgotPassword      = lazy(() => import("@/pages/ForgotPassword").then(m =
 const ResetPassword       = lazy(() => import("@/pages/ResetPassword").then(m => ({ default: m.ResetPassword })));
 const NotFound            = lazy(() => import("@/pages/NotFound").then(m => ({ default: m.NotFound })));
 const LegalPage           = lazy(() => import("@/pages/LegalPage").then(m => ({ default: m.LegalPage })));
-const Waitlist            = lazy(() => import("@/pages/Waitlist").then(m => ({ default: m.Waitlist })));
 const VerifyEmail         = lazy(() => import("@/pages/VerifyEmail").then(m => ({ default: m.VerifyEmail })));
 
 // Onboarding (semi-public — user just signed up but has no role yet)
@@ -88,7 +87,6 @@ export default function App() {
                 <Route path="/signup"              element={<Signup />} />
                 <Route path="/forgot-password"     element={<ForgotPassword />} />
                 <Route path="/reset-password"      element={<ResetPassword />} />
-                <Route path="/waitlist"            element={<Waitlist />} />
                 <Route path="/verify-email"        element={<VerifyEmail />} />
 
                 {/* ── Onboarding (needs to be post-signup, no strict role guard) */}

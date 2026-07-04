@@ -26,8 +26,8 @@ export const CTA = () => {
                 <Link to="/signup">
                   <Button size="lg" iconRight={<Arrow />} className="!bg-black !text-[#d6f33d] hover:!bg-black/85">Get started free</Button>
                 </Link>
-                <Link to="/waitlist">
-                  <Button variant="outline" size="lg" className="!border-black/40 !text-black hover:!bg-black/5">Join waitlist</Button>
+                <Link to="/login">
+                  <Button variant="outline" size="lg" className="!border-black/40 !text-black hover:!bg-black/5">Sign in</Button>
                 </Link>
               </div>
             </div>

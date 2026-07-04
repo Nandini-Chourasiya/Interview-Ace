@@ -8,7 +8,6 @@ import { cn } from "@/lib/cn";
 const NAV_LINKS = [
   { label: "Work", href: "#features" },
   { label: "How it works", href: "#how" },
-  { label: "Community", href: "#community" },
   { label: "Pricing", href: "#pricing" },
 ];
 

@@ -91,7 +91,7 @@ Questions? Email privacy@interviewace.in.`,
     title: "Disclosures",
     lastUpdated: "June 1, 2026",
     content: `**AI-Generated Content**
-InterviewAce uses GPT-4o (OpenAI) to generate interview questions, evaluate responses, and produce reports. AI output may contain inaccuracies. Reports are intended as practice feedback, not professional career advice.
+InterviewAce uses large language models (Google Gemini and Anthropic Claude) to generate interview questions, evaluate responses, and produce reports. AI output may contain inaccuracies. Reports are intended as practice feedback, not professional career advice.
 
 **Professional Verification**
 Professionals on the platform have been verified via LinkedIn profile review and a paid bench test. Verification does not constitute an endorsement of any individual's advice or opinions.

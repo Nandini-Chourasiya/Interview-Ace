@@ -14,9 +14,12 @@ import org.springframework.web.bind.annotation.*;
 public class StrangerController {
 
     private final StrangerMatchService matcher;
+    private final com.interviewace.common.PresenceTracker presence;
 
-    public StrangerController(StrangerMatchService matcher) {
+    public StrangerController(StrangerMatchService matcher,
+                              com.interviewace.common.PresenceTracker presence) {
         this.matcher = matcher;
+        this.presence = presence;
     }
 
     @PostMapping("/queue")
@@ -37,6 +40,11 @@ public class StrangerController {
     /** Live queue metrics — real numbers for the matchmaking screen. */
     @GetMapping("/stats")
     public ResponseEntity<java.util.Map<String, Object>> stats() {
-        return ResponseEntity.ok(java.util.Map.of("waiting", matcher.waitingCount()));
+        return ResponseEntity.ok(java.util.Map.of(
+            "waiting", matcher.waitingCount(),
+            // Users active within the last few minutes — a real-time number,
+            // not the lifetime registered-developer count.
+            "online", presence.onlineCount()
+        ));
     }
 }

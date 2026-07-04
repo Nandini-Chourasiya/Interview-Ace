@@ -57,6 +57,7 @@ export const LiveRoom = () => {
   // black tile instead of an avatar).
   const [peerConnected, setPeerConnected] = useState(false);
   const [remoteCamOn, setRemoteCamOn] = useState(true);
+  const [remoteMicOn, setRemoteMicOn] = useState(true);
 
   const localStreamRef = useRef(null);
   const counterpartIdRef = useRef(null);
@@ -64,6 +65,9 @@ export const LiveRoom = () => {
   const chatEndRef = useRef(null);
   const localVideoRef = useRef(null);
   const remoteVideoRef = useRef(null);
+  const remotePipRef = useRef(null);   // small remote tile shown in code view
+  const byeSentRef = useRef(false);    // send the leave signal at most once
+  const remoteLeftRef = useRef(false); // ignore late signals after the peer left
   const codeEchoRef = useRef(false); // suppress re-broadcast of inbound code
 
   // ── Timer ──────────────────────────────────────────────────────────────────
@@ -126,8 +130,11 @@ export const LiveRoom = () => {
           onPeerState: (peerId, state) => {
             const connected = state === "connected";
             setPeerConnected(connected);
-            // Tell the peer our camera state once the connection is live.
-            if (connected) sendCamState(!!localStreamRef.current?.getVideoTracks().some((t) => t.enabled));
+            // Tell the peer our camera + mic state once the connection is live.
+            if (connected) {
+              sendCamState(!!localStreamRef.current?.getVideoTracks().some((t) => t.enabled));
+              sendMicState(!!localStreamRef.current?.getAudioTracks().some((t) => t.enabled));
+            }
           },
         });
 
@@ -138,6 +145,16 @@ export const LiveRoom = () => {
 
         unsubSignal = await subscribe(`/user/queue/sessions/${sessionId}/signal`, (sig) => {
           if (sig?.type === "cam") { setRemoteCamOn(!!sig.payload?.on); return; }
+          if (sig?.type === "mic") { setRemoteMicOn(!!sig.payload?.on); return; }
+          if (sig?.type === "bye") { handleRemoteLeft(); return; }
+          if (sig?.type === "ready") {
+            // The peer just finished subscribing (possibly after a slow
+            // camera-permission prompt). Any offer sent before that was lost —
+            // dial again now that both signal queues are live.
+            const cid = counterpartIdRef.current || sig.fromUserId;
+            if (cid) meshRef.current?.redial(cid).catch(() => {});
+            return;
+          }
           meshRef.current?.handleSignal(sig);
         });
 
@@ -148,13 +165,22 @@ export const LiveRoom = () => {
           if (payload.language) setLanguage(payload.language);
         });
 
+        // Announce that our signal queue is live. If the peer joined first,
+        // its early offers were lost while we were still subscribing (e.g.
+        // waiting on the first-visit camera-permission prompt) — this "ready"
+        // ping makes it redial immediately instead of never connecting.
+        if (counterpartId) {
+          publish(`/app/sessions/${sessionId}/signal`, { type: "ready", toUserId: counterpartId, payload: {} }).catch(() => {});
+        }
+
         // We're the offerer toward the counterpart (lower id dials to avoid glare).
         // The other peer may not have subscribed to its signal queue yet, so
-        // re-dial a few times until a remote stream arrives (handles join races).
+        // re-dial until a connection comes up (window must outlast a slow
+        // first-visit permission prompt on the other side).
         if (counterpartId && user?.id && user.id < counterpartId) {
           let attempts = 0;
           const tryDial = () => {
-            if (cancelled || attempts >= 6) return;
+            if (cancelled || attempts >= 16 || remoteLeftRef.current) return;
             const pc = meshRef.current?.peers?.get(counterpartId);
             if (pc?.connectionState === "connected") return; // done
             attempts += 1;
@@ -262,6 +288,13 @@ export const LiveRoom = () => {
       remoteVideoRef.current.play?.().catch(() => {});
     }
   }, [remoteStream, view, remoteCamOn]);
+  // Code-view PiP tile (muted — the main grid element carries the audio).
+  useEffect(() => {
+    if (view === "code" && remotePipRef.current && remoteStream) {
+      remotePipRef.current.srcObject = remoteStream;
+      remotePipRef.current.play?.().catch(() => {});
+    }
+  }, [remoteStream, view, remoteCamOn]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -325,8 +358,12 @@ export const LiveRoom = () => {
 
   const toggleMic = async () => {
     const tracks = localStreamRef.current?.getAudioTracks() || [];
-    if (tracks.length === 0) { if (await acquireMedia({ audio: true })) setMic(true); return; }
+    if (tracks.length === 0) {
+      if (await acquireMedia({ audio: true })) { setMic(true); sendMicState(true); }
+      return;
+    }
     const next = !mic; setMic(next); tracks.forEach((t) => { t.enabled = next; });
+    sendMicState(next);
   };
   const toggleCam = async () => {
     const tracks = localStreamRef.current?.getVideoTracks() || [];
@@ -338,13 +375,46 @@ export const LiveRoom = () => {
     sendCamState(next);
   };
 
-  // Tell the counterpart whether our camera is on, over the existing WebRTC
-  // signaling channel — so their UI shows an avatar instead of a black tile.
+  // Tell the counterpart whether our camera/mic is on, over the existing
+  // WebRTC signaling channel — so their UI shows an avatar instead of a black
+  // tile, and a "muted" badge instead of silent confusion.
   const sendCamState = (on) => {
     const to = counterpartIdRef.current;
     if (!to || !sessionId) return;
     publish(`/app/sessions/${sessionId}/signal`, { type: "cam", toUserId: to, payload: { on } }).catch(() => {});
   };
+  const sendMicState = (on) => {
+    const to = counterpartIdRef.current;
+    if (!to || !sessionId) return;
+    publish(`/app/sessions/${sessionId}/signal`, { type: "mic", toUserId: to, payload: { on } }).catch(() => {});
+  };
+
+  // The counterpart hung up: end the call on this side too.
+  const handleRemoteLeft = () => {
+    if (remoteLeftRef.current) return;
+    remoteLeftRef.current = true;
+    toast.info("The other participant left — the call has ended.");
+    meshRef.current?.closeAll();
+    setRemoteStream(null);
+    setPeerConnected(false);
+    setTimeout(() => nav("/sessions", { replace: true }), 1200);
+  };
+
+  // Best-effort leave signal so the peer's call ends instead of showing
+  // "waiting…" forever. Sent once, from the Leave button or tab close.
+  const sendBye = () => {
+    if (byeSentRef.current) return;
+    byeSentRef.current = true;
+    const to = counterpartIdRef.current;
+    if (!to || !sessionId) return;
+    publish(`/app/sessions/${sessionId}/signal`, { type: "bye", toUserId: to, payload: {} }).catch(() => {});
+  };
+
+  useEffect(() => {
+    window.addEventListener("beforeunload", sendBye);
+    return () => window.removeEventListener("beforeunload", sendBye);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionId]);
 
   // Send over REST — accepted by the server regardless of WebSocket health.
   // The server broadcasts to the topic (instant for the peer) and stores it in
@@ -381,6 +451,7 @@ export const LiveRoom = () => {
       danger: true,
     });
     if (!ok) return;
+    sendBye(); // end the call for the other participant too
     toast.info("You left the room.");
     nav(-1);
   };
@@ -423,8 +494,10 @@ export const LiveRoom = () => {
 
       <div className="flex flex-1 overflow-hidden">
         <main className="flex-1 relative overflow-hidden">
-          {view === "video" && (
-            <div className="absolute inset-0 grid grid-cols-1 lg:grid-cols-[1fr_280px] gap-3 p-3">
+          {/* Video grid stays MOUNTED in every view (hidden via CSS in code
+              view) — the remote <video> element is the audio sink, so
+              unmounting it on view switch silenced the other participant. */}
+          <div className={cn("absolute inset-0 grid grid-cols-1 lg:grid-cols-[1fr_280px] gap-3 p-3", view !== "video" && "hidden")}>
               {/* Remote */}
               <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#1a1a1a] to-[#222]">
                 {remoteStream && remoteCamOn ? (
@@ -441,6 +514,12 @@ export const LiveRoom = () => {
                 )}
                 <div className="absolute bottom-4 left-4 flex items-center gap-2 pill bg-black/60 backdrop-blur px-3 h-8 border border-white/10">
                   <span className="text-[12px]">{counterpart.name}</span>
+                  {!remoteMicOn && (
+                    <span className="flex items-center gap-1 text-danger" title="Muted">
+                      <MicOff />
+                      <span className="text-[10px] uppercase tracking-wider">Muted</span>
+                    </span>
+                  )}
                 </div>
               </div>
               {/* Self */}
@@ -452,12 +531,12 @@ export const LiveRoom = () => {
                     <div className="h-20 w-20 rounded-full bg-brand-citrus flex items-center justify-center text-black font-mono text-[20px]">{myInitials}</div>
                   </div>
                 )}
-                <div className="absolute bottom-2 left-2 pill bg-black/60 backdrop-blur px-2 h-6 border border-white/10 flex items-center">
+                <div className="absolute bottom-2 left-2 pill bg-black/60 backdrop-blur px-2 h-6 border border-white/10 flex items-center gap-1">
                   <span className="text-[10px]">You</span>
+                  {!mic && <span className="text-danger" title="Muted"><MicOff /></span>}
                 </div>
               </div>
             </div>
-          )}
 
           {view === "code" && (
             <div className="absolute inset-0 p-3">
@@ -478,6 +557,22 @@ export const LiveRoom = () => {
                   spellCheck={false}
                   className="h-[calc(100%-36px)] w-full resize-none bg-transparent p-4 font-mono text-[13px] leading-[1.6] text-white focus:outline-none"
                 />
+              </div>
+              {/* Floating remote tile so the counterpart stays visible while coding.
+                  A MediaStream can feed two <video> elements; audio still comes
+                  from the (hidden) main grid element. */}
+              <div className="absolute bottom-6 right-6 h-[120px] w-[180px] overflow-hidden rounded-xl border border-white/15 bg-[#161616] shadow-[0_20px_40px_-16px_rgba(0,0,0,0.6)]">
+                {remoteStream && remoteCamOn ? (
+                  <video ref={remotePipRef} autoPlay playsInline muted className="h-full w-full object-cover" />
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center">
+                    <div className="flex h-12 w-12 items-center justify-center rounded-full bg-brand-lime font-mono text-[13px] text-black">{counterpart.initials}</div>
+                  </div>
+                )}
+                <div className="absolute bottom-1.5 left-1.5 flex items-center gap-1 rounded-full bg-black/60 px-2 py-0.5 backdrop-blur">
+                  <span className="text-[9px]">{counterpart.name}</span>
+                  {!remoteMicOn && <span className="text-danger"><MicOff /></span>}
+                </div>
               </div>
             </div>
           )}

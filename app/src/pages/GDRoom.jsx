@@ -30,20 +30,21 @@ const pad = (n) => String(Math.floor(n)).padStart(2, "0");
 const fmtTime = (s) => `${pad(s / 60)}:${pad(s % 60)}`;
 
 // ─── Video tile ──────────────────────────────────────────────────────────────
-const Tile = ({ stream, name, color, isSelf, muted, camOff }) => {
+const Tile = ({ stream, name, color, isSelf, muted, camOff, playNonce, onPlayBlocked }) => {
   const videoRef = useRef(null);
   // Re-attach the stream whenever it changes OR the <video> remounts (camOff toggled).
   // Without `camOff` in the deps, turning the camera back on mounts a fresh <video>
-  // whose srcObject is never set, leaving it black.
+  // whose srcObject is never set, leaving it black. `playNonce` retries play()
+  // after the user taps the autoplay-unblock banner (a real user gesture).
   useEffect(() => {
     if (videoRef.current && stream && !camOff) {
       videoRef.current.srcObject = stream;
-      videoRef.current.play?.().catch(() => {});
+      videoRef.current.play?.().catch(() => { if (!isSelf) onPlayBlocked?.(); });
     }
-  }, [stream, camOff]);
+  }, [stream, camOff, playNonce]);
 
   return (
-    <div className="relative flex flex-col items-center justify-center overflow-hidden rounded-2xl bg-black/40" style={{ aspectRatio: "16/10" }}>
+    <div className="relative flex h-full min-h-0 w-full flex-col items-center justify-center overflow-hidden rounded-2xl bg-black/40">
       {stream && !camOff ? (
         <video
           ref={videoRef}
@@ -72,9 +73,12 @@ const Tile = ({ stream, name, color, isSelf, muted, camOff }) => {
           {isSelf ? `${name} (You)` : name}
         </span>
         {muted && (
-          <div className="flex h-5 w-5 items-center justify-center rounded bg-red-500/80">
-            <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round">
+          <div className="flex h-6 w-6 items-center justify-center rounded-full bg-red-500" title="Muted">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2" strokeLinecap="round">
               <line x1="1" y1="1" x2="23" y2="23" />
+              <path d="M9 9v3a3 3 0 005.12 2.12" />
+              <path d="M17 16.95A7 7 0 015 12v-2" />
+              <path d="M15 9.34V4a3 3 0 00-5.94-.6" />
             </svg>
           </div>
         )}
@@ -139,6 +143,18 @@ export const GDRoom = () => {
   const localStreamRef = useRef(null);
   const meshRef = useRef(null);
   const messagesEndRef = useRef(null);
+  const dialAtRef = useRef(new Map());     // peerId -> first dial timestamp (stall detection)
+  const [playNonce, setPlayNonce] = useState(0);        // bump = retry blocked autoplay
+  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
+
+  // Dial a peer and remember when we first tried — lets the poll detect
+  // connections that silently stalled (our offer was sent before the peer
+  // subscribed to its signal queue, e.g. during a first-visit permission
+  // prompt) and tear them down for a fresh attempt.
+  const dialPeer = (peerId) => {
+    if (!dialAtRef.current.has(peerId)) dialAtRef.current.set(peerId, Date.now());
+    meshRef.current?.dial(peerId);
+  };
 
   // Set the local stream in both the ref (for cleanup) and state (for rendering).
   const applyLocalStream = (stream) => {
@@ -226,7 +242,7 @@ export const GDRoom = () => {
           const knownIds = new Set(meshRef.current?.peers?.keys() || []);
           for (const p of state.participants) {
             if (p.userId !== user?.id && !knownIds.has(p.userId)) {
-              meshRef.current?.dial(p.userId);
+              dialPeer(p.userId);
             }
           }
         });
@@ -257,7 +273,7 @@ export const GDRoom = () => {
         });
 
         for (const p of result.room.participants || []) {
-          if (p.userId !== user?.id) meshRef.current.dial(p.userId);
+          if (p.userId !== user?.id) dialPeer(p.userId);
         }
       } catch (e) {
         // Realtime/media failed but we ARE in the room — show a soft notice only.
@@ -295,10 +311,25 @@ export const GDRoom = () => {
         setRoom((r) => ({ ...r, ...d }));
         if (Array.isArray(d.participants)) {
           setParticipants(d.participants);
-          // Dial any peer the state-broadcast may have missed
           for (const p of d.participants) {
-            if (p.userId !== user?.id && !meshRef.current?.peers?.has(p.userId)) {
-              meshRef.current?.dial(p.userId);
+            if (p.userId === user?.id) continue;
+            const pc = meshRef.current?.peers?.get(p.userId);
+            if (!pc) {
+              // Peer the state-broadcast may have missed — dial it.
+              dialAtRef.current.delete(p.userId);
+              dialPeer(p.userId);
+            } else if (pc.connectionState === "connected") {
+              dialAtRef.current.delete(p.userId);
+            } else {
+              // Connection exists but never came up (offer lost while the
+              // peer was still subscribing) — after 12s, restart it fresh.
+              const since = dialAtRef.current.get(p.userId) || Date.now();
+              if (!dialAtRef.current.has(p.userId)) dialAtRef.current.set(p.userId, since);
+              if (Date.now() - since > 12_000) {
+                meshRef.current?.close(p.userId);
+                dialAtRef.current.set(p.userId, Date.now());
+                dialPeer(p.userId);
+              }
             }
           }
         }
@@ -421,6 +452,10 @@ export const GDRoom = () => {
     const next = !micOn;
     setMicOn(next);
     audioTracks.forEach((t) => { t.enabled = next; });
+    // Also hard-set the tracks the peer connections are actually SENDING —
+    // muting only the local stream can miss the sender's track after a
+    // stream re-acquire, leaving a "muted" user audible to everyone.
+    meshRef.current?.setTrackEnabled?.("audio", next);
     try { await api.put(`/api/gd/rooms/${roomId}/mic`, { on: next }); } catch {}
   };
 
@@ -439,6 +474,7 @@ export const GDRoom = () => {
     const next = !camOn;
     setCamOn(next);
     videoTracks.forEach((t) => { t.enabled = next; });
+    meshRef.current?.setTrackEnabled?.("video", next);
     try { await api.put(`/api/gd/rooms/${roomId}/cam`, { on: next }); } catch {}
   };
 
@@ -516,9 +552,23 @@ export const GDRoom = () => {
         </div>
       )}
 
+      {autoplayBlocked && (
+        <div className="flex items-center justify-between gap-3 border-b border-amber-500/30 bg-amber-500/15 px-5 py-2.5 text-[12.5px] text-amber-300">
+          <span>Your browser blocked video/audio autoplay for this first visit.</span>
+          <button
+            onClick={() => { setAutoplayBlocked(false); setPlayNonce((n) => n + 1); }}
+            className="shrink-0 rounded-full bg-amber-400 px-4 py-1.5 text-[11px] font-bold uppercase tracking-wider text-black"
+          >
+            ▶ Enable video &amp; audio
+          </button>
+        </div>
+      )}
+
       <div className="flex flex-1 overflow-hidden">
         <div className="flex flex-1 flex-col overflow-hidden p-4 pb-0">
-          <div className="grid flex-1 gap-3" style={{ gridTemplateColumns: `repeat(${cols}, 1fr)`, gridAutoRows: "1fr", minHeight: 0 }}>
+          {/* minmax(0,1fr) rows + fill-cell tiles: fixed-aspect tiles inside 1fr
+              rows overflowed and overlapped once the grid had 2+ rows. */}
+          <div className="grid flex-1 gap-3" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridAutoRows: "minmax(0, 1fr)", minHeight: 0 }}>
             {tiles.map((t) => (
               <Tile
                 key={t.userId}
@@ -528,6 +578,8 @@ export const GDRoom = () => {
                 isSelf={t.isSelf}
                 muted={!t.micOn}
                 camOff={!t.camOn}
+                playNonce={playNonce}
+                onPlayBlocked={() => setAutoplayBlocked(true)}
               />
             ))}
           </div>

@@ -67,6 +67,7 @@ export const StrangerMatch = () => {
 
   useEffect(() => {
     if (phase !== "queue") return;
+    setWaitSec(0); // fresh search — never resume the previous search's clock
     const id = setInterval(() => setWaitSec((s) => s + 1), 1000);
     let cancelled = false;
     let pollId = null;

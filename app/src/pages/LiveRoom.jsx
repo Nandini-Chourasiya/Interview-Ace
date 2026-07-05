@@ -58,6 +58,7 @@ export const LiveRoom = () => {
   const [peerConnected, setPeerConnected] = useState(false);
   const [remoteCamOn, setRemoteCamOn] = useState(true);
   const [remoteMicOn, setRemoteMicOn] = useState(true);
+  const [needsTapToPlay, setNeedsTapToPlay] = useState(false); // autoplay blocked
 
   const localStreamRef = useRef(null);
   const counterpartIdRef = useRef(null);
@@ -285,14 +286,27 @@ export const LiveRoom = () => {
     if (cid && !meshRef.current.peers.has(cid)) {
       meshRef.current.dial(cid);
     }
-    // Announce readiness from here too: on first join the session detail
-    // often loads AFTER the main effect ran (detail race), so the "ready"
-    // ping there never fired because the counterpart id wasn't known yet.
-    if (cid && !remoteLeftRef.current) {
-      publish(`/app/sessions/${sessionId}/signal`, { type: "ready", toUserId: cid, payload: {} }).catch(() => {});
-    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session, user]);
+
+  // ── Connection convergence loop ─────────────────────────────────────────────
+  // Keep announcing "ready" until the peer connection is actually up. A single
+  // ping is lost whenever the counterpart hasn't subscribed to its signal
+  // queue yet (slow first-visit permission prompt, STOMP reconnect window);
+  // repeating it until connected makes the handshake converge regardless of
+  // who joined first or which early signals were dropped.
+  useEffect(() => {
+    if (peerConnected || remoteLeftRef.current || !sessionId) return;
+    const ping = () => {
+      const to = counterpartIdRef.current;
+      if (!to) return;
+      publish(`/app/sessions/${sessionId}/signal`, { type: "ready", toUserId: to, payload: {} }).catch(() => {});
+    };
+    ping();
+    const id = setInterval(ping, 4000);
+    const stop = setTimeout(() => clearInterval(id), 90_000); // give up after 90s
+    return () => { clearInterval(id); clearTimeout(stop); };
+  }, [peerConnected, sessionId, session]);
 
   // Attach streams to <video> elements. Include `cam`/`view` so the stream is
   // re-attached when the <video> remounts (toggling camera or switching views),
@@ -306,7 +320,12 @@ export const LiveRoom = () => {
   useEffect(() => {
     if (remoteVideoRef.current && remoteStream) {
       remoteVideoRef.current.srcObject = remoteStream;
-      remoteVideoRef.current.play?.().catch(() => {});
+      // First-ever visits can hit the browser autoplay policy (no prior
+      // media engagement) — surface a tap-to-play overlay instead of
+      // leaving a silent black tile.
+      remoteVideoRef.current.play?.()
+        .then(() => setNeedsTapToPlay(false))
+        .catch(() => setNeedsTapToPlay(true));
     }
   }, [remoteStream, view, remoteCamOn]);
   // Code-view PiP tile (muted — the main grid element carries the audio).
@@ -552,6 +571,17 @@ export const LiveRoom = () => {
                     <MicOff />
                     <span className="text-[11px] font-mono uppercase tracking-wider">Muted</span>
                   </div>
+                )}
+                {needsTapToPlay && remoteStream && (
+                  <button
+                    onClick={() => {
+                      remoteVideoRef.current?.play?.().then(() => setNeedsTapToPlay(false)).catch(() => {});
+                    }}
+                    className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-black/70 text-white"
+                  >
+                    <span className="pill bg-white px-5 py-2.5 font-mono text-[12px] uppercase tracking-wider text-black">▶ Click to start video</span>
+                    <span className="text-[11px] text-white/50">Your browser blocked autoplay</span>
+                  </button>
                 )}
               </div>
               {/* Self */}

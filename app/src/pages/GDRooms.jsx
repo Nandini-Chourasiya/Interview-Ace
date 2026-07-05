@@ -6,6 +6,7 @@ import { MetaTag } from "@/components/ui/MetaTag";
 import { useConfirm } from "@/components/ui/Modal";
 import { cn } from "@/lib/cn";
 import { api } from "@/lib/api";
+import { toast } from "@/components/ui/Toast";
 
 const mapRoom = (r) => ({
   id: r.id,
@@ -189,20 +190,27 @@ export const GDRooms = () => {
   const totalUsers = GD_ROOMS.reduce((sum, r) => sum + r.members, 0);
 
   const handleJoin = (room) => navigate(`/gd/room/${room.id || room.rawId}`);
-  const handleCreate = async () => {
-    const confirmed = await confirm({
-      title: "Create a new GD room?",
-      body: "You'll start a new group discussion room. Others can join and discuss for 20 minutes.",
-      confirmText: "Create room",
-      cancelText: "Cancel",
-    });
-    if (!confirmed) return;
 
+  // Create-room modal: the host writes their own topic (or leaves it blank
+  // for a random one) instead of always being handed a random topic.
+  const [showCreate, setShowCreate] = useState(false);
+  const [newTopic, setNewTopic] = useState("");
+  const [newCategory, setNewCategory] = useState("General");
+  const [creating, setCreating] = useState(false);
+
+  const handleCreate = async () => {
+    setCreating(true);
     try {
-      const res = await api.post("/api/gd/quick-join", {});
-      navigate(`/gd/room/${res.roomId}`);
+      const res = await api.post("/api/gd/rooms", {
+        topic: newTopic.trim() || null,
+        category: newCategory,
+      });
+      setShowCreate(false);
+      navigate(`/gd/room/${res.id}`);
     } catch (e) {
-      alert(e.message || "Could not create room");
+      toast.error(e.message || "Could not create room");
+    } finally {
+      setCreating(false);
     }
   };
 
@@ -231,7 +239,7 @@ export const GDRooms = () => {
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
-              <Button size="md" onClick={handleCreate}>
+              <Button size="md" onClick={() => setShowCreate(true)}>
                 + Create room
               </Button>
               <Button variant="outline" size="md" onClick={() => setShowTopics((v) => !v)}>
@@ -357,6 +365,50 @@ export const GDRooms = () => {
         </section>
 
       </div>
+
+      {/* ── Create room modal ── */}
+      {showCreate && (
+        <div className="fixed inset-0 z-[9990] flex items-center justify-center bg-black/50 p-4" onClick={() => !creating && setShowCreate(false)}>
+          <div className="w-full max-w-[480px] rounded-3xl border border-line bg-bg-elevated p-6 shadow-[0_40px_80px_-20px_rgba(0,0,0,0.5)]" onClick={(e) => e.stopPropagation()}>
+            <h3 className="display text-[22px] text-ink">Create a GD room</h3>
+            <p className="mt-1 text-[13px] text-ink-3">Write your own topic, or leave it blank and we'll pick one for you.</p>
+
+            <label className="eyebrow mt-5 block text-ink-3">Topic</label>
+            <textarea
+              value={newTopic}
+              onChange={(e) => setNewTopic(e.target.value)}
+              maxLength={300}
+              rows={2}
+              placeholder="e.g. Should startups still hire junior developers in the AI era?"
+              className="mt-1.5 w-full resize-none rounded-xl border border-line bg-bg p-3 text-[14px] text-ink placeholder:text-ink-4 focus:border-line-strong focus:outline-none"
+            />
+            <p className="mt-1 text-right text-[11px] text-ink-4">{newTopic.length}/300 · blank = random topic</p>
+
+            <label className="eyebrow mt-3 block text-ink-3">Category</label>
+            <div className="mt-1.5 flex flex-wrap gap-2">
+              {["General", "Career", "Education", "Work Culture", "Tech"].map((c) => (
+                <button
+                  key={c}
+                  onClick={() => setNewCategory(c)}
+                  className={cn(
+                    "pill border px-3 py-1.5 text-[12.5px] transition-colors",
+                    newCategory === c ? "border-ink bg-ink text-bg" : "border-line text-ink-2 hover:border-line-strong"
+                  )}
+                >
+                  {c}
+                </button>
+              ))}
+            </div>
+
+            <div className="mt-6 flex justify-end gap-2">
+              <Button variant="outline" size="md" onClick={() => setShowCreate(false)} disabled={creating}>Cancel</Button>
+              <Button size="md" onClick={handleCreate} disabled={creating}>
+                {creating ? "Creating…" : "Create room"}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </AppShell>
   );
 };

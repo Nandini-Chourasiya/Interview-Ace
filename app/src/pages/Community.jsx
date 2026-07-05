@@ -168,11 +168,18 @@ export const Community = () => {
     }
   };
 
-  // Toggle upvote with optimistic update; server response is canonical.
-  const vote = async (post) => {
-    const next = post.myVote === 1 ? 0 : 1;
+  // One vote per user, enforced at three levels: the DB has a single vote row
+  // per (post,user); the server toggles a same-direction vote OFF; and here a
+  // per-post in-flight lock stops rapid clicks from firing overlapping
+  // requests. Clicking the active arrow again cancels the vote.
+  const [votingIds, setVotingIds] = useState(() => new Set());
+  const vote = async (post, dir) => {
+    if (votingIds.has(post.id)) return; // request already in flight — ignore
+    const next = post.myVote === dir ? 0 : dir;
+    setVotingIds((s) => new Set(s).add(post.id));
+    // Optimistic: replace the old vote's contribution with the new one.
     setPosts((arr) => arr.map((p) => p.id === post.id
-      ? { ...p, myVote: next, upvotes: p.upvotes + (next === 1 ? 1 : -1) }
+      ? { ...p, myVote: next, upvotes: Math.max(0, p.upvotes - p.myVote + next) }
       : p));
     try {
       const res = await api.post(`/api/posts/${post.id}/vote`, { value: next });
@@ -182,6 +189,8 @@ export const Community = () => {
     } catch (e) {
       reload().catch(() => {});
       toast.error(`Couldn't vote: ${e.message || "try again"}`);
+    } finally {
+      setVotingIds((s) => { const n = new Set(s); n.delete(post.id); return n; });
     }
   };
 
@@ -353,10 +362,33 @@ export const Community = () => {
                     ))}
                   </div>
                   <footer className="mt-4 flex items-center gap-4 border-t border-line pt-3 text-[12.5px] text-ink-3">
-                    <button onClick={() => vote(p)} aria-label={p.myVote === 1 ? "Remove upvote" : "Upvote post"} aria-pressed={p.myVote === 1} className={cn("flex items-center gap-1.5 transition-colors hover:text-ink", p.myVote === 1 && "text-brand-emerald")}>
-                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M7 14l5-5 5 5"/></svg>
-                      <span className="tabular-nums">{p.upvotes}</span>
-                    </button>
+                    <div className="flex items-center gap-1">
+                      <button
+                        onClick={() => vote(p, 1)}
+                        disabled={votingIds.has(p.id)}
+                        aria-label={p.myVote === 1 ? "Remove upvote" : "Upvote post"}
+                        aria-pressed={p.myVote === 1}
+                        className={cn(
+                          "flex h-7 w-7 items-center justify-center rounded-lg transition-colors disabled:opacity-40",
+                          p.myVote === 1 ? "bg-brand-emerald/15 text-brand-emerald" : "hover:bg-bg-tinted hover:text-ink"
+                        )}
+                      >
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M7 14l5-5 5 5"/></svg>
+                      </button>
+                      <span className="min-w-[20px] text-center tabular-nums">{p.upvotes}</span>
+                      <button
+                        onClick={() => vote(p, -1)}
+                        disabled={votingIds.has(p.id)}
+                        aria-label={p.myVote === -1 ? "Remove downvote" : "Downvote post"}
+                        aria-pressed={p.myVote === -1}
+                        className={cn(
+                          "flex h-7 w-7 items-center justify-center rounded-lg transition-colors disabled:opacity-40",
+                          p.myVote === -1 ? "bg-danger/15 text-danger" : "hover:bg-bg-tinted hover:text-ink"
+                        )}
+                      >
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M7 10l5 5 5-5"/></svg>
+                      </button>
+                    </div>
                     <button onClick={() => toggleThread(p.id)} className={cn("flex items-center gap-1.5 transition-colors hover:text-ink", threads[p.id] && "text-ink")}>
                       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>
                       <span>{p.comments} replies</span>

@@ -2,13 +2,9 @@ import { useState, useEffect } from "react";
 import { AppShell } from "@/components/layout/AppShell";
 import { Avatar } from "@/components/ui/Avatar";
 import { Button } from "@/components/ui/Button";
-import { Chip } from "@/components/ui/ChipSelect";
 import { cn } from "@/lib/cn";
 import { api } from "@/lib/api";
 
-// These must match the domain values stored on developer profiles (set during
-// onboarding) — otherwise the exact-match backend filter returns nothing.
-const DOMAINS = ["Overall", "Frontend", "Backend", "Full-stack", "Mobile", "DevOps", "ML/AI", "Data", "Systems", "Security"];
 const PERIODS = [
   { label: "This week", value: "week" },
   { label: "This month", value: "month" },
@@ -38,8 +34,11 @@ const mapEntry = (e) => ({
   self: e.self,
 });
 
+// Badge icons are stored server-side as identifiers ("rocket") — map them to
+// glyphs; rendering the raw identifier looked like placeholder text.
+const BADGE_ICONS = { rocket: "🚀", check: "✅", star: "⭐", target: "🎯", infinity: "♾️", diamond: "💎" };
+
 export const Leaderboard = () => {
-  const [domain, setDomain] = useState("Overall");
   const [period, setPeriod] = useState("all");
   const [search, setSearch] = useState("");
   const [rows, setRows] = useState([]);
@@ -54,14 +53,15 @@ export const Leaderboard = () => {
     (async () => {
       try {
         const params = new URLSearchParams({ limit: "50" });
-        if (domain !== "Overall") params.set("domain", domain);
         if (period !== "all") params.set("period", period);
         const res = await api.get(`/api/leaderboard?${params}`);
         if (cancelled) return;
         const top = (res.top || []).map(mapEntry);
         setRows(top);
-        // The viewer's row: either inside the top list or returned separately.
-        setMe(top.find((r) => r.self) || (res.me ? mapEntry(res.me) : null));
+        // The viewer's row: from the ranked list itself, or (all-time only)
+        // the separately-returned entry. res.me carries the LIFETIME rank, so
+        // showing it in week/month view would be false data for that window.
+        setMe(top.find((r) => r.self) || (period === "all" && res.me ? mapEntry(res.me) : null));
         setError(null);
       } catch (e) {
         if (!cancelled) { setRows([]); setMe(null); setError(e.message || "Couldn't load the leaderboard."); }
@@ -70,7 +70,7 @@ export const Leaderboard = () => {
       }
     })();
     return () => { cancelled = true; };
-  }, [domain, period, reloadKey]);
+  }, [period, reloadKey]);
 
   // Name search filters the loaded rows client-side (the API already returns
   // the full ranked window). While searching we hide the podium and show every
@@ -100,13 +100,8 @@ export const Leaderboard = () => {
 
   return (
     <AppShell title="Leaderboard" subtitle="Honest rankings. No pay-to-rank.">
-      {/* Filters */}
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-wrap gap-1.5">
-          {DOMAINS.map((d) => (
-            <Chip key={d} active={domain === d} onClick={() => setDomain(d)} className="!text-[11.5px] !py-1">{d}</Chip>
-          ))}
-        </div>
+      {/* Period filter */}
+      <div className="mb-6 flex flex-wrap items-center justify-end gap-4">
         <div className="flex items-center gap-1">
           {PERIODS.map((p) => (
             <button key={p.value} onClick={() => setPeriod(p.value)} className={cn("eyebrow rounded-full px-3 py-1.5 transition-colors", period === p.value ? "bg-bg-tinted text-ink" : "text-ink-3 hover:text-ink")}>{p.label}</button>
@@ -158,13 +153,9 @@ export const Leaderboard = () => {
       {/* Empty */}
       {!loading && !error && rows.length === 0 && (
         <div className="rounded-2xl border border-dashed border-line p-12 text-center">
-          <p className="text-[15px] font-medium text-ink">
-            {domain !== "Overall" ? `No ranked ${domain} developers yet.` : "No ranked users yet."}
-          </p>
+          <p className="text-[15px] font-medium text-ink">No ranked users yet.</p>
           <p className="mt-1 text-[13px] text-ink-3">
-            {domain !== "Overall"
-              ? `Only developers whose primary domain is “${domain}” appear here. Try “Overall” to see everyone.`
-              : period === "all"
+            {period === "all"
               ? "Only users who have earned XP from real sessions are ranked."
               : `No XP has been earned ${period === "week" ? "this week" : "this month"} yet — complete a session to claim the top spot.`}
           </p>
@@ -265,7 +256,7 @@ export const Leaderboard = () => {
                         style={{ animationDelay: `${i * 60}ms` }}
                         title={b.desc}
                       >
-                        <span className="flex h-10 w-10 items-center justify-center rounded-full text-[20px] transition-transform duration-300 group-hover:scale-110" style={{ background: b.earned ? (b.color || "#d6f33d") + "33" : "var(--bg-tinted)" }}>{b.icon}</span>
+                        <span className="flex h-10 w-10 items-center justify-center rounded-full text-[20px] transition-transform duration-300 group-hover:scale-110" style={{ background: b.earned ? (b.color || "#d6f33d") + "33" : "var(--bg-tinted)" }}>{BADGE_ICONS[b.icon] || "🏅"}</span>
                         <span className="eyebrow text-ink leading-tight text-center">{b.name}</span>
                       </li>
                     ))}
@@ -278,7 +269,6 @@ export const Leaderboard = () => {
                 <ul className="mt-3 space-y-2 text-[12.5px] leading-[1.55] text-ink-2">
                   <li>· XP is earned from completed AI interviews, peer mocks and GD rooms.</li>
                   <li>· All-time ranks use your lifetime XP; week/month ranks count only XP earned in that window.</li>
-                  <li>· Domain boards rank developers whose primary domain matches.</li>
                   <li>· XP is awarded server-side only — it can&rsquo;t be edited from the client.</li>
                 </ul>
               </div>

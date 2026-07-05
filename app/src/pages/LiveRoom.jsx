@@ -434,6 +434,16 @@ export const LiveRoom = () => {
     publish(`/app/sessions/${sessionId}/signal`, { type: "mic", toUserId: to, payload: { on } }).catch(() => {});
   };
 
+  // Stranger sessions have no explicit "end interview" step — mark them
+  // COMPLETED the moment the call ends so they move from Upcoming to Past
+  // immediately instead of lingering IN_PROGRESS until the server sweeper.
+  const completeIfStranger = () => {
+    const isStranger = passedOpponent.isStranger || session?.strangerOpponentId;
+    if (isStranger && sessionId) {
+      api.put(`/api/sessions/${sessionId}/complete`).catch(() => {});
+    }
+  };
+
   // The counterpart hung up: end the call on this side too.
   const handleRemoteLeft = () => {
     if (remoteLeftRef.current) return;
@@ -442,6 +452,7 @@ export const LiveRoom = () => {
     meshRef.current?.closeAll();
     setRemoteStream(null);
     setPeerConnected(false);
+    completeIfStranger();
     setTimeout(() => nav("/sessions", { replace: true }), 1200);
   };
 
@@ -503,6 +514,7 @@ export const LiveRoom = () => {
     });
     if (!ok) return;
     sendBye(); // end the call for the other participant too
+    completeIfStranger();
     toast.info("You left the room.");
     nav(-1);
   };

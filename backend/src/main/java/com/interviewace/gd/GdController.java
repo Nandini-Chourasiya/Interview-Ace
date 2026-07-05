@@ -31,6 +31,12 @@ public class GdController {
         return ResponseEntity.ok(gd.list(category, page, size));
     }
 
+    /** The caller's GD participation history (My Sessions page). */
+    @GetMapping("/my-history")
+    public ResponseEntity<List<GdHistoryDto>> myHistory() {
+        return ResponseEntity.ok(gd.myHistory(CurrentUser.id()));
+    }
+
     /** List topics (for "Browse topics" drawer / random pick). */
     @GetMapping("/topics")
     public ResponseEntity<List<GdTopicDto>> topics(@RequestParam(required = false) String category) {

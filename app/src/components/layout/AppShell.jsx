@@ -96,7 +96,6 @@ export const AppShell = ({ children, role: roleProp, title, subtitle, action }) 
   const [searchOpen, setSearchOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const [hoveredPro, setHoveredPro] = useState(null);
   const [notifs, setNotifs] = useState([]);
   const [searchHits, setSearchHits] = useState({ professionals: [], posts: [], topics: [] });
   const [pendingRequests, setPendingRequests] = useState(0);
@@ -196,14 +195,24 @@ export const AppShell = ({ children, role: roleProp, title, subtitle, action }) 
     });
   }, [location.pathname, role]);
 
-  const searchResults = (searchHits.professionals || []).map((h) => ({
-    id: h.id,
+  // All three backend buckets — the old code rendered only professionals and
+  // silently discarded post/topic hits, so search looked permanently broken.
+  const toItem = (h, fallbackUrl) => ({
+    id: `${h.type}-${h.id}`,
     name: h.title,
-    initials: (h.title || "?").split(/\s+/).map(s => s[0]).slice(0, 2).join("").toUpperCase(),
+    initials: (h.title || "?").split(/\s+/).map((s) => s[0]).slice(0, 2).join("").toUpperCase(),
     headline: h.subtitle || "",
-    color: "#d6f33d",
-    skills: [],
-  }));
+    url: h.url || fallbackUrl,
+    color: h.type === "professional" ? "#d6f33d" : h.type === "post" ? "#b8a3ff" : "#ffb59a",
+  });
+  const searchSections = [
+    { label: "Professionals", items: (searchHits.professionals || []).map((h) => toItem(h, `/profile/${h.id}`)) },
+    // Posts always link to /community — the app has no /community/{id} route,
+    // so the backend's per-post URL would 404.
+    { label: "Community posts", items: (searchHits.posts || []).map((h) => toItem({ ...h, url: null }, "/community")) },
+    { label: "GD topics", items: (searchHits.topics || []).map((h) => toItem(h, "/gd/rooms")) },
+  ].filter((s) => s.items.length > 0);
+  const totalHits = searchSections.reduce((n, s) => n + s.items.length, 0);
 
   return (
     <div className="flex h-screen overflow-hidden bg-bg">
@@ -347,25 +356,29 @@ export const AppShell = ({ children, role: roleProp, title, subtitle, action }) 
                     <span className="eyebrow rounded bg-bg-tinted px-1.5 py-0.5 text-ink-4">ESC</span>
                   </div>
                   <div className="max-h-[360px] overflow-y-auto p-2">
-                    <p className="eyebrow text-ink-3 px-3 py-2">{query ? "Professionals" : "Suggested"}</p>
-                    {searchResults.length === 0 ? (
-                      <p className="px-3 py-6 text-center text-[13px] text-ink-3">No matches.</p>
-                    ) : searchResults.map((p) => (
-                      <Link
-                        key={p.id}
-                        to={`/profile/${p.id}`}
-                        onClick={() => setSearchOpen(false)}
-                        onMouseEnter={() => setHoveredPro(p)}
-                        onMouseLeave={() => setHoveredPro(null)}
-                        className="flex items-center gap-3 rounded-xl px-3 py-2.5 hover:bg-bg-tinted/60 transition-colors"
-                      >
-                        <Avatar initials={p.initials} color={p.color} size="sm" />
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-[13.5px] text-ink">{p.name}</p>
-                          <p className="truncate text-[11.5px] text-ink-3">{p.headline}</p>
-                        </div>
-                        <span className="eyebrow text-ink-4">→</span>
-                      </Link>
+                    {!query.trim() ? (
+                      <p className="px-3 py-4 text-center text-[13px] text-ink-3">Type to search professionals, posts and GD topics.</p>
+                    ) : totalHits === 0 ? (
+                      <p className="px-3 py-6 text-center text-[13px] text-ink-3">No matches for &ldquo;{query}&rdquo;.</p>
+                    ) : searchSections.map((section) => (
+                      <div key={section.label}>
+                        <p className="eyebrow text-ink-3 px-3 py-2">{section.label}</p>
+                        {section.items.map((p) => (
+                          <Link
+                            key={p.id}
+                            to={p.url}
+                            onClick={() => setSearchOpen(false)}
+                            className="flex items-center gap-3 rounded-xl px-3 py-2.5 hover:bg-bg-tinted/60 transition-colors"
+                          >
+                            <Avatar initials={p.initials} color={p.color} size="sm" />
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-[13.5px] text-ink">{p.name}</p>
+                              <p className="truncate text-[11.5px] text-ink-3">{p.headline}</p>
+                            </div>
+                            <span className="eyebrow text-ink-4">→</span>
+                          </Link>
+                        ))}
+                      </div>
                     ))}
                     <div className="my-2 h-px bg-line" />
                     <p className="eyebrow text-ink-3 px-3 py-2">Quick links</p>
@@ -378,27 +391,6 @@ export const AppShell = ({ children, role: roleProp, title, subtitle, action }) 
                       <Link key={q.to} to={q.to} onClick={() => setSearchOpen(false)} className="block rounded-xl px-3 py-2 text-[13px] text-ink-2 hover:bg-bg-tinted/60 hover:text-ink">{q.label}</Link>
                     ))}
                   </div>
-                  {hoveredPro && (
-                    <div className="absolute right-[428px] top-0 w-[260px] rounded-2xl border border-line bg-bg-elevated p-4 shadow-[0_24px_60px_-25px_rgba(0,0,0,0.35)] anim-fade-up pointer-events-none">
-                      <div className="flex items-center gap-3">
-                        <Avatar initials={hoveredPro.initials} color={hoveredPro.color} size="lg" online={hoveredPro.online} />
-                        <div className="min-w-0">
-                          <p className="truncate text-[14px] font-medium text-ink">{hoveredPro.name}</p>
-                          <p className="truncate text-[11.5px] text-ink-3">{hoveredPro.headline}</p>
-                        </div>
-                      </div>
-                      <div className="mt-3 grid grid-cols-3 gap-2 text-center">
-                        <div><p className="display text-[14px]">{hoveredPro.rating}</p><p className="eyebrow text-ink-4">rating</p></div>
-                        <div><p className="display text-[14px]">{hoveredPro.reviews}</p><p className="eyebrow text-ink-4">sessions</p></div>
-                        <div><p className="display text-[14px]">₹{hoveredPro.rate}</p><p className="eyebrow text-ink-4">/ hr</p></div>
-                      </div>
-                      <div className="mt-3 flex flex-wrap gap-1">
-                        {hoveredPro.skills.slice(0, 3).map((s) => (
-                          <span key={s} className="pill bg-bg-tinted px-2 py-0.5 text-[10.5px] text-ink-2">{s}</span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
                 </div>
               )}
 

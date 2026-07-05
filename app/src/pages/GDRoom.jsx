@@ -159,6 +159,20 @@ export const GDRoom = () => {
   const dialAtRef = useRef(new Map());     // peerId -> first dial timestamp (stall detection)
   const [playNonce, setPlayNonce] = useState(0);        // bump = retry blocked autoplay
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
+  const [roomEnded, setRoomEnded] = useState(false);
+  const endedRef = useRef(false);
+
+  // Time's up (or the server ended the room): tell the user, tear down all
+  // connections, and take everyone back to the lobby — instead of leaving
+  // them staring at an empty 0/10 room.
+  const handleRoomEnded = () => {
+    if (endedRef.current) return;
+    endedRef.current = true;
+    setRoomEnded(true);
+    meshRef.current?.closeAll();
+    localStreamRef.current?.getTracks().forEach((t) => { try { t.stop(); } catch {} });
+    setTimeout(() => navigate("/gd/rooms", { replace: true }), 3500);
+  };
 
   // Dial a peer and remember when we first tried — lets the poll detect
   // connections that silently stalled (our offer was sent before the peer
@@ -249,6 +263,10 @@ export const GDRoom = () => {
         });
 
         unsubState = await subscribe(`/topic/gd/${roomId}/state`, (state) => {
+          // The end-of-room broadcast carries only {status, endedAt} — no
+          // participants — so it was silently ignored and users were left
+          // staring at an empty room.
+          if (state?.status === "ENDED") { handleRoomEnded(); return; }
           if (!state || !state.participants) return;
           setRoom((r) => ({ ...r, ...state }));
           setParticipants(state.participants);
@@ -321,6 +339,7 @@ export const GDRoom = () => {
       try {
         const d = await api.get(`/api/gd/rooms/${roomId}`);
         if (stopped || !d) return;
+        if (d.status === "ENDED") { handleRoomEnded(); return; }
         setRoom((r) => ({ ...r, ...d }));
         if (Array.isArray(d.participants)) {
           setParticipants(d.participants);
@@ -374,6 +393,9 @@ export const GDRoom = () => {
     const tick = () => {
       const s = Math.max(0, Math.round((new Date(room.endsAt).getTime() - Date.now()) / 1000));
       setSecondsLeft(s);
+      // Don't wait for the server's 30s end-sweep — the countdown reaching
+      // zero locally already means the discussion is over.
+      if (s <= 0 && room?.status === "ACTIVE") handleRoomEnded();
     };
     tick();
     const id = setInterval(tick, 1000);
@@ -521,6 +543,19 @@ export const GDRoom = () => {
 
   return (
     <div className="flex h-screen flex-col overflow-hidden" style={{ background: "#0d0d0d", color: "#fff" }}>
+      {/* ── Time's-up overlay ── */}
+      {roomEnded && (
+        <div className="fixed inset-0 z-[9995] flex flex-col items-center justify-center gap-4 bg-black/85 backdrop-blur">
+          <div className="flex h-20 w-20 items-center justify-center rounded-full text-[34px]" style={{ backgroundColor: catColor, color: "#0a0a0a" }}>
+            ⏱
+          </div>
+          <p className="text-[26px] font-semibold text-white">Time&rsquo;s up!</p>
+          <p className="max-w-[360px] text-center text-[13.5px] text-white/50">
+            This discussion has ended. Great job participating — you&rsquo;re being taken back to the rooms lobby.
+          </p>
+          <p className="text-[11px] font-mono uppercase tracking-wider text-white/30">Redirecting…</p>
+        </div>
+      )}
       <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-white/10 px-5">
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2">

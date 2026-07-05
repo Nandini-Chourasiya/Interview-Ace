@@ -259,6 +259,23 @@ public class GdRoomService {
         return pool.get(ThreadLocalRandom.current().nextInt(pool.size()));
     }
 
+    /** The user's GD participation history — feeds the My Sessions page. */
+    @Transactional(readOnly = true)
+    public List<com.interviewace.gd.dto.GdHistoryDto> myHistory(Long userId) {
+        var rows = participants.findTop50ByUserIdOrderByJoinedAtDesc(userId);
+        var roomIds = rows.stream().map(GdParticipant::getRoomId).distinct().toList();
+        var roomById = new java.util.HashMap<Long, GdRoom>();
+        for (GdRoom r : rooms.findAllById(roomIds)) roomById.put(r.getId(), r);
+        return rows.stream().map(p -> {
+            GdRoom r = roomById.get(p.getRoomId());
+            if (r == null) return null;
+            boolean stillIn = p.getLeftAt() == null && r.getStatus() != RoomStatus.ENDED;
+            return new com.interviewace.gd.dto.GdHistoryDto(
+                r.getId(), r.getTopic(), r.getCategory(), r.getStatus().name(),
+                p.getJoinedAt(), p.getLeftAt(), r.getEndedAt(), p.getXpEarned(), stillIn);
+        }).filter(java.util.Objects::nonNull).toList();
+    }
+
     private void addParticipant(GdRoom r, Long userId) {
         // Rejoins must REVIVE the old row: gd_participant has a UNIQUE
         // (room_id, user_id) constraint, so inserting again after a leave

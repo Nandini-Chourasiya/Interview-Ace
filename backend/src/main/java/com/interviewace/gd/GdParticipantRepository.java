@@ -18,6 +18,8 @@ public interface GdParticipantRepository extends JpaRepository<GdParticipant, Lo
 
     Optional<GdParticipant> findByRoomIdAndUserId(Long roomId, Long userId);
 
+    List<GdParticipant> findTop50ByUserIdOrderByJoinedAtDesc(Long userId);
+
     long countByRoomIdAndLeftAtIsNull(Long roomId);
 
     long countByUserId(Long userId);

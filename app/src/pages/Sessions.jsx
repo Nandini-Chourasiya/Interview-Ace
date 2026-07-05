@@ -26,7 +26,7 @@ const fmtDate = (iso) => {
     d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 };
 
-const TYPE_LABEL = { AI: "AI mock", STRANGER: "Peer mock", PROFESSIONAL: "1:1 session" };
+const TYPE_LABEL = { AI: "AI mock", STRANGER: "Peer mock", PROFESSIONAL: "1:1 session", GD: "Group discussion" };
 const STATUS_LABEL = {
   scheduled: "Scheduled",
   in_progress: "In progress",
@@ -45,6 +45,7 @@ export const Sessions = () => {
   const [tab, setTab] = useState(0);
   const [sessions, setSessions] = useState([]);
   const [requests, setRequests] = useState([]);
+  const [gdHistory, setGdHistory] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [reloadKey, setReloadKey] = useState(0);
@@ -58,9 +59,12 @@ export const Sessions = () => {
   const load = useCallback(async () => {
     if (!user) return;
     const isPro = role === "professional";
-    const [sesRes, reqRes] = await Promise.allSettled([
+    const [sesRes, reqRes, gdRes] = await Promise.allSettled([
       api.get("/api/sessions?page=0&size=50"),
       api.get(`/api/sessions/requests/${isPro ? "incoming" : "outgoing"}?page=0&size=50`),
+      // GD rooms live in their own tables — without this the page silently
+      // omitted the user's group-discussion history.
+      isPro ? Promise.resolve([]) : api.get("/api/gd/my-history"),
     ]);
     if (sesRes.status === "rejected" && reqRes.status === "rejected") {
       throw new Error(sesRes.reason?.message || "Couldn't load sessions.");
@@ -105,6 +109,30 @@ export const Sessions = () => {
         joinable: (s.sessionType !== "PROFESSIONAL" || s.paymentStatus === "PAID") &&
           (s.status === "IN_PROGRESS" ||
           (s.status === "SCHEDULED" && s.scheduledAt && new Date(s.scheduledAt) <= new Date(Date.now() + 30 * 60 * 1000))),
+      };
+    }));
+
+    const gdContent = gdRes.status === "fulfilled" ? (gdRes.value || []) : [];
+    setGdHistory(gdContent.map((g) => {
+      const when = g.joinedAt;
+      const endedAt = g.leftAt || g.endedAt;
+      return {
+        kind: "gd",
+        key: `g${g.roomId}-${g.joinedAt}`,
+        rawId: g.roomId,
+        type: "GD",
+        with: g.topic || "Group discussion",
+        initials: "GD",
+        avatarUrl: null,
+        color: colorFor(g.roomId),
+        domain: g.category || "General",
+        when,
+        date: fmtDate(when),
+        endedAt,
+        duration: 20,
+        status: g.stillIn ? "in_progress" : "completed",
+        joinable: g.stillIn,
+        xpEarned: g.xpEarned,
       };
     }));
 
@@ -159,15 +187,18 @@ export const Sessions = () => {
       // Pending booking requests appear the moment they're sent.
       ...requests.filter((r) => r.status === "pending"),
       ...sessions.filter((s) => ["scheduled", "in_progress"].includes(s.status)),
+      ...gdHistory.filter((g) => g.status === "in_progress"),
     ];
     // Soonest first; items without a time go last.
     return items.sort((a, b) => new Date(a.when || 8.64e15) - new Date(b.when || 8.64e15));
-  }, [requests, sessions]);
+  }, [requests, sessions, gdHistory]);
 
   const past = useMemo(
-    () => sessions.filter((s) => s.status === "completed")
-      .sort((a, b) => new Date(b.endedAt || b.when || 0) - new Date(a.endedAt || a.when || 0)),
-    [sessions]
+    () => [
+      ...sessions.filter((s) => s.status === "completed"),
+      ...gdHistory.filter((g) => g.status === "completed"),
+    ].sort((a, b) => new Date(b.endedAt || b.when || 0) - new Date(a.endedAt || a.when || 0)),
+    [sessions, gdHistory]
   );
 
   const cancelled = useMemo(() => {
@@ -318,6 +349,9 @@ export const Sessions = () => {
                   {s.kind === "session" && s.joinable && (
                     <Link to={`/interview/room/${s.rawId}`} state={{ sessionId: s.rawId }}><Button size="sm">Join →</Button></Link>
                   )}
+                  {s.kind === "gd" && s.joinable && (
+                    <Link to={`/gd/room/${s.rawId}`}><Button size="sm">Rejoin →</Button></Link>
+                  )}
                 </div>
               </Row>
             ))}
@@ -338,6 +372,9 @@ export const Sessions = () => {
                   <div className="flex gap-2">
                     {s.type === "AI" && (
                       <Link to={`/interview/ai/report/${s.rawId}`}><Button size="sm" variant="outline">View report →</Button></Link>
+                    )}
+                    {s.type === "GD" && s.xpEarned > 0 && (
+                      <MetaTag className="text-success">+{s.xpEarned} XP</MetaTag>
                     )}
                     {s.type === "PROFESSIONAL" && role !== "professional" && !reviewedIds.has(s.rawId) && (
                       <Button size="sm" variant="outline" onClick={() => { setReviewFor(s.rawId); setReviewRating(5); setReviewBody(""); }}>

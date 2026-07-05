@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
+import { useSearchParams } from "react-router-dom";
 import { AppShell } from "@/components/layout/AppShell";
 import { Avatar } from "@/components/ui/Avatar";
 import { Button } from "@/components/ui/Button";
@@ -35,7 +36,7 @@ const mapPost = (p) => ({
   color: colorFor(p.authorId),
   type: p.type,
   title: p.title,
-  excerpt: p.excerpt || "",
+  excerpt: p.excerpt || p.body || "",
   upvotes: p.upvoteCount ?? 0,
   comments: p.commentCount ?? 0,
   time: fmtRel(p.createdAt),
@@ -117,13 +118,47 @@ export const Community = () => {
     api.get("/api/posts/top-contributors?limit=5").then(setContributors).catch(() => setContributors([]));
   }, []);
 
+  // ── Shared-link handling (?post={id}) ─────────────────────────────────────
+  // A shared URL pins the target post to the top of the feed (fetching it if
+  // it isn't on the current page), opens its replies, and scrolls to it —
+  // previously the parameter was simply ignored.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const sharedHandledRef = useRef(false);
+  useEffect(() => {
+    const sharedId = Number(searchParams.get("post"));
+    if (!sharedId || loading || sharedHandledRef.current) return;
+    sharedHandledRef.current = true;
+    (async () => {
+      try {
+        const detail = await api.get(`/api/posts/${sharedId}`);
+        setPosts((arr) => {
+          const rest = arr.filter((p) => p.id !== sharedId);
+          return [mapPost(detail), ...rest];
+        });
+        toggleThread(sharedId);
+        setTimeout(() => {
+          document.getElementById(`post-${sharedId}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+        }, 150);
+      } catch {
+        toast.error("That shared post no longer exists.");
+        setSearchParams({}, { replace: true });
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading]);
+
   const submitPost = async () => {
     const text = draft.trim();
     if (!text) return;
     const firstLine = text.split("\n")[0].slice(0, 80);
     const rest = text.slice(firstLine.length).trim();
+    // Tags come from #hashtags in the text — the composer used to send an
+    // empty array, so no post ever had tags and Trending Tags stayed empty
+    // forever.
+    const tags = [...new Set((text.match(/#([a-zA-Z0-9][\w-]{1,29})/g) || [])
+      .map((t) => t.slice(1).toLowerCase()))].slice(0, 5);
     try {
-      await api.post("/api/posts", { title: firstLine, body: rest || firstLine, type: draftType, tags: [] });
+      await api.post("/api/posts", { title: firstLine, body: rest || firstLine, type: draftType, tags });
       toast.success("Posted to Community.");
       setDraft("");
       setComposing(false);
@@ -178,7 +213,9 @@ export const Community = () => {
 
   const share = async (post) => {
     try {
-      await navigator.clipboard.writeText(`${window.location.origin}/community?post=${post.id} — ${post.title}`);
+      // Copy a CLEAN url — appending the title made the clipboard content
+      // unusable as a link when pasted into a browser or chat.
+      await navigator.clipboard.writeText(`${window.location.origin}/community?post=${post.id}`);
       toast.info("Link copied to clipboard.");
     } catch {
       toast.error("Couldn't copy the link.");
@@ -224,7 +261,7 @@ export const Community = () => {
                     <p className="eyebrow text-ink-3">Posting to Community</p>
                   </div>
                 </div>
-                <textarea value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="What happened in your interview?" rows={5} className="w-full resize-none rounded-xl border border-line bg-bg p-4 text-[14px] text-ink placeholder:text-ink-4 focus:border-line-strong focus:outline-none" />
+                <textarea value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="What happened in your interview? Add #tags like #dsa or #system-design" rows={5} className="w-full resize-none rounded-xl border border-line bg-bg p-4 text-[14px] text-ink placeholder:text-ink-4 focus:border-line-strong focus:outline-none" />
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex gap-1.5">
                     {["EXPERIENCE", "ADVICE", "QUESTION", "CODING"].map((t) => (
@@ -296,7 +333,7 @@ export const Community = () => {
           {!loading && !error && (
             <ul className="space-y-3">
               {posts.map((p) => (
-                <li key={p.id} className="group rounded-2xl border border-line bg-bg-elevated p-5 transition-all duration-280 hover:border-line-strong">
+                <li key={p.id} id={`post-${p.id}`} className="group rounded-2xl border border-line bg-bg-elevated p-5 transition-all duration-280 hover:border-line-strong">
                   <header className="flex items-start gap-3">
                     <Avatar initials={p.initials} src={p.authorAvatarUrl} color={p.color} size="md" />
                     <div className="min-w-0 flex-1">

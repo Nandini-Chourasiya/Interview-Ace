@@ -135,7 +135,13 @@ public class PostService {
             if (existing == null) {
                 delta = value;
                 votes.save(new PostVote(postId, userId, (short) value));
-            } else if (existing.getVoteValue() != value) {
+            } else if (existing.getVoteValue() == value) {
+                // Voting the same way twice TOGGLES the vote off — one vote per
+                // user, second click cancels. Enforced server-side so a stale
+                // client can never stack votes.
+                delta = -existing.getVoteValue();
+                votes.delete(existing);
+            } else {
                 delta = value - existing.getVoteValue();
                 existing.setVoteValue((short) value);
                 votes.save(existing);

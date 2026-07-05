@@ -260,7 +260,18 @@ public class GdRoomService {
     }
 
     private void addParticipant(GdRoom r, Long userId) {
-        participants.save(new GdParticipant(r.getId(), userId));
+        // Rejoins must REVIVE the old row: gd_participant has a UNIQUE
+        // (room_id, user_id) constraint, so inserting again after a leave
+        // fails with a 500 and locks the user out of the room.
+        GdParticipant p = participants.findByRoomIdAndUserId(r.getId(), userId)
+            .map(existing -> {
+                existing.setLeftAt(null);
+                existing.setMicOn(true);
+                existing.setCamOn(true);
+                return existing;
+            })
+            .orElseGet(() -> new GdParticipant(r.getId(), userId));
+        participants.save(p);
         // Transition WAITING → ACTIVE once we have ≥ 2 members
         if (r.getStatus() == RoomStatus.WAITING) {
             long active = participants.countByRoomIdAndLeftAtIsNull(r.getId());

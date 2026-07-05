@@ -32,6 +32,7 @@ const fmtTime = (s) => `${pad(s / 60)}:${pad(s % 60)}`;
 // ─── Video tile ──────────────────────────────────────────────────────────────
 const Tile = ({ stream, name, color, isSelf, muted, camOff, playNonce, onPlayBlocked }) => {
   const videoRef = useRef(null);
+  const audioRef = useRef(null);
   // Re-attach the stream whenever it changes OR the <video> remounts (camOff toggled).
   // Without `camOff` in the deps, turning the camera back on mounts a fresh <video>
   // whose srcObject is never set, leaving it black. `playNonce` retries play()
@@ -43,14 +44,26 @@ const Tile = ({ stream, name, color, isSelf, muted, camOff, playNonce, onPlayBlo
     }
   }, [stream, camOff, playNonce]);
 
+  // AUDIO IS SEPARATE from the video element, and always mounted: the <video>
+  // only exists while the camera is on, so with cameras off there was no
+  // audio sink at all — the whole room was silent. The <video> stays muted
+  // (even for remote peers) so sound never plays doubled.
+  useEffect(() => {
+    if (!isSelf && audioRef.current && stream) {
+      audioRef.current.srcObject = stream;
+      audioRef.current.play?.().catch(() => onPlayBlocked?.());
+    }
+  }, [stream, isSelf, playNonce]);
+
   return (
     <div className="relative flex h-full min-h-0 w-full flex-col items-center justify-center overflow-hidden rounded-2xl bg-black/40">
+      {!isSelf && stream && <audio ref={audioRef} autoPlay />}
       {stream && !camOff ? (
         <video
           ref={videoRef}
           autoPlay
           playsInline
-          muted={isSelf}
+          muted
           className="h-full w-full object-cover"
         />
       ) : (
@@ -100,7 +113,7 @@ const CtrlBtn = ({ onClick, off, danger, label, children }) => (
       className={cn(
         "relative flex h-12 w-12 items-center justify-center rounded-2xl transition-all duration-150 active:scale-95",
         danger ? "bg-red-500 text-white hover:bg-red-600"
-        : off ? "bg-red-950/60 text-red-400"
+        : off ? "bg-red-500 text-white hover:bg-red-600 ring-2 ring-red-400/40"
         : "bg-white/10 text-white hover:bg-white/18"
       )}
     >

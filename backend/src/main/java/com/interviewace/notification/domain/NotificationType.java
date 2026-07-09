@@ -11,5 +11,6 @@ public enum NotificationType {
     REVIEW_RECEIVED,
     MATCH_FOUND,
     AI_REPORT_READY,
+    COMMUNITY_REPLY,
     SYSTEM
 }

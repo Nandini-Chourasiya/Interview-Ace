@@ -18,6 +18,7 @@ public record UpdateProfileRequest(
     @Size(max = 300) String linkedinUrl,
     @Size(max = 300) String githubUrl,
     @Size(max = 300) String portfolioUrl,
+    @Size(max = 100) String razorpayAccountId,
     Set<@Size(max = 80) String> skills,
     Set<@Size(max = 40) String> languages
 ) {}

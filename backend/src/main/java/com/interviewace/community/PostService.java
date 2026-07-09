@@ -6,6 +6,8 @@ import com.interviewace.community.domain.PostComment;
 import com.interviewace.community.domain.PostType;
 import com.interviewace.community.domain.PostVote;
 import com.interviewace.community.dto.*;
+import com.interviewace.notification.NotificationService;
+import com.interviewace.notification.domain.NotificationType;
 import com.interviewace.user.UserRepository;
 import com.interviewace.user.domain.User;
 import org.springframework.data.domain.Page;
@@ -30,15 +32,18 @@ public class PostService {
     private final PostCommentRepository comments;
     private final PostVoteRepository votes;
     private final UserRepository users;
+    private final NotificationService notifications;
 
     public PostService(PostRepository posts,
                        PostCommentRepository comments,
                        PostVoteRepository votes,
-                       UserRepository users) {
+                       UserRepository users,
+                       NotificationService notifications) {
         this.posts = posts;
         this.comments = comments;
         this.votes = votes;
         this.users = users;
+        this.notifications = notifications;
     }
 
     /* ─────── Posts CRUD ─────── */
@@ -104,6 +109,12 @@ public class PostService {
         PostComment c = comments.save(new PostComment(postId, authorId, dto.body().trim()));
         p.setCommentCount(p.getCommentCount() + 1);
         posts.save(p);
+        if (!p.getAuthorId().equals(authorId)) {
+            String replierName = users.findById(authorId).map(User::getName).orElse("Someone");
+            notifications.notify(p.getAuthorId(), NotificationType.COMMUNITY_REPLY,
+                "New reply on your post", replierName + " replied to \"" + p.getTitle() + "\"",
+                "/community?post=" + postId);
+        }
         return toCommentDto(c);
     }
 

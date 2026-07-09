@@ -47,6 +47,7 @@ public record MeResponse(
         String linkedinUrl,
         String githubUrl,
         String portfolioUrl,
+        String razorpayAccountId,
         Set<String> skills,
         Set<String> languages
     ) {}

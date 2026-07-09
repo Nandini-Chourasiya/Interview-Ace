@@ -20,16 +20,10 @@ import java.util.Map;
 
 /**
  * Checks a user's stats and auto-awards any badges they qualify for.
- * Criteria are stored in `badge.criteria` as compact tokens:
- *
- *   first_interview        — totalSessions >= 1
- *   streak_10              — streakDays >= 10
- *   top_100                — (placeholder — based on leaderboard rank, not enforced yet)
- *   comm_90                — communication avg >= 90 (placeholder)
- *   streak_30              — streakDays >= 30
- *   all_domains_6          — distinct domains practised >= 6 (placeholder)
- *
- * Unknown criteria are simply skipped — keeps the system forgiving.
+ * Qualification is keyed by the badge SLUG — a stable identifier. It must
+ * NOT be keyed by the criteria column: that stores human-readable
+ * expressions ("completed_ai_sessions>=1") which never matched the
+ * qualification tokens, so no badge was ever awarded to anyone.
  */
 @Service
 @Transactional
@@ -41,15 +35,18 @@ public class BadgeService {
     private final EarnedBadgeRepository earned;
     private final DeveloperProfileRepository profiles;
     private final NotificationService notifications;
+    private final jakarta.persistence.EntityManager em;
 
     public BadgeService(BadgeRepository badges,
                         EarnedBadgeRepository earned,
                         DeveloperProfileRepository profiles,
-                        NotificationService notifications) {
+                        NotificationService notifications,
+                        jakarta.persistence.EntityManager em) {
         this.badges = badges;
         this.earned = earned;
         this.profiles = profiles;
         this.notifications = notifications;
+        this.em = em;
     }
 
     public void checkAndAwardForUser(Long userId) {
@@ -59,9 +56,7 @@ public class BadgeService {
         Map<String, Boolean> qualifies = computeQualifications(p, userId);
 
         for (Badge b : badges.findAll()) {
-            String c = b.getCriteria();
-            if (c == null || c.isBlank()) continue;
-            Boolean q = qualifies.get(c.trim());
+            Boolean q = qualifies.get(b.getSlug());
             if (q == null || !q) continue;
             if (earned.existsByUserIdAndBadgeId(userId, b.getId())) continue;
 
@@ -75,6 +70,11 @@ public class BadgeService {
     }
 
     public List<BadgeDto> listForUser(Long userId) {
+        // Retroactive self-heal: users who qualified before a fix (or before
+        // their next XP event) get their badges the moment they view the panel.
+        try { checkAndAwardForUser(userId); } catch (Exception e) {
+            log.warn("Badge check on list failed for user {}: {}", userId, e.getMessage());
+        }
         var allBadges = badges.findAll();
         var owned = earned.findByUserId(userId).stream()
             .collect(java.util.stream.Collectors.toMap(EarnedBadge::getBadgeId, EarnedBadge::getEarnedAt));
@@ -91,14 +91,34 @@ public class BadgeService {
         int streak = p.getStreakDays() == null ? 0 : p.getStreakDays();
         int xp = p.getXp() == null ? 0 : p.getXp();
 
-        q.put("first_interview", sessions >= 1);
-        q.put("streak_10", streak >= 10);
-        q.put("streak_30", streak >= 30);
+        q.put("first-interview", sessions >= 1);
+        q.put("steady-hand", streak >= 10);
+        q.put("marathoner", streak >= 30);
         // Top 100 by XP: fewer than 100 developers strictly above you (and you
         // must have actually earned something).
-        q.put("top_100", xp > 0 && profiles.countByXpGreaterThan(xp) < 100);
-        q.put("comm_90", false);              // would need ai_report averages
-        q.put("all_domains_6", false);        // would need distinct domain query
+        q.put("top-100", xp > 0 && profiles.countByXpGreaterThan(xp) < 100);
+        // Best communication score across the user's AI reports.
+        q.put("sharp-tongue", bestCommunicationScore(userId) >= 90);
+        // Distinct domains practised across completed sessions.
+        q.put("all-domains", distinctDomains(userId) >= 6);
         return q;
+    }
+
+    private int bestCommunicationScore(Long userId) {
+        Object r = em.createNativeQuery(
+                "SELECT MAX(r.communication_score) FROM ai_report r "
+                + "JOIN mock_session s ON s.id = r.session_id WHERE s.developer_id = :id")
+            .setParameter("id", userId)
+            .getSingleResult();
+        return r == null ? 0 : ((Number) r).intValue();
+    }
+
+    private int distinctDomains(Long userId) {
+        Object r = em.createNativeQuery(
+                "SELECT COUNT(DISTINCT s.domain) FROM mock_session s "
+                + "WHERE s.developer_id = :id AND s.status = 'COMPLETED' AND s.domain IS NOT NULL")
+            .setParameter("id", userId)
+            .getSingleResult();
+        return r == null ? 0 : ((Number) r).intValue();
     }
 }

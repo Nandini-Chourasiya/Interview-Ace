@@ -362,33 +362,29 @@ export const Community = () => {
                     ))}
                   </div>
                   <footer className="mt-4 flex items-center gap-4 border-t border-line pt-3 text-[12.5px] text-ink-3">
-                    <div className="flex items-center gap-1">
-                      <button
-                        onClick={() => vote(p, 1)}
-                        disabled={votingIds.has(p.id)}
-                        aria-label={p.myVote === 1 ? "Remove upvote" : "Upvote post"}
-                        aria-pressed={p.myVote === 1}
-                        className={cn(
-                          "flex h-7 w-7 items-center justify-center rounded-lg transition-colors disabled:opacity-40",
-                          p.myVote === 1 ? "bg-brand-emerald/15 text-brand-emerald" : "hover:bg-bg-tinted hover:text-ink"
-                        )}
+                    <button
+                      onClick={() => vote(p, 1)}
+                      disabled={votingIds.has(p.id)}
+                      aria-label={p.myVote === 1 ? "Unlike post" : "Like post"}
+                      aria-pressed={p.myVote === 1}
+                      className={cn(
+                        "flex items-center gap-1.5 transition-colors disabled:opacity-40 hover:text-ink",
+                        p.myVote === 1 ? "text-danger" : ""
+                      )}
+                    >
+                      <svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill={p.myVote === 1 ? "currentColor" : "none"}
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        className="transition-all duration-200"
                       >
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M7 14l5-5 5 5"/></svg>
-                      </button>
+                        <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>
+                      </svg>
                       <span className="min-w-[20px] text-center tabular-nums">{p.upvotes}</span>
-                      <button
-                        onClick={() => vote(p, -1)}
-                        disabled={votingIds.has(p.id)}
-                        aria-label={p.myVote === -1 ? "Remove downvote" : "Downvote post"}
-                        aria-pressed={p.myVote === -1}
-                        className={cn(
-                          "flex h-7 w-7 items-center justify-center rounded-lg transition-colors disabled:opacity-40",
-                          p.myVote === -1 ? "bg-danger/15 text-danger" : "hover:bg-bg-tinted hover:text-ink"
-                        )}
-                      >
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M7 10l5 5 5-5"/></svg>
-                      </button>
-                    </div>
+                    </button>
                     <button onClick={() => toggleThread(p.id)} className={cn("flex items-center gap-1.5 transition-colors hover:text-ink", threads[p.id] && "text-ink")}>
                       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>
                       <span>{p.comments} replies</span>

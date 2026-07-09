@@ -102,6 +102,30 @@ export const Settings = () => {
   const [photoUrl, setPhotoUrl] = useState(authUser?.avatarUrl || null);
   const [saving, setSaving] = useState(false);
 
+  // ── Links & resume — sourced from onboarding, editable here ────────────────
+  const profileBlock = isPro ? authUser?.professional : authUser?.developer;
+  const [linkedin, setLinkedin] = useState(profileBlock?.linkedinUrl || "");
+  const [github, setGithub] = useState(profileBlock?.githubUrl || "");
+  const [portfolio, setPortfolio] = useState(profileBlock?.portfolioUrl || "");
+  const [resumeUrl, setResumeUrl] = useState(authUser?.developer?.resumeUrl || null);
+  const [resumeUploading, setResumeUploading] = useState(false);
+  const resumeInputRef = useRef(null);
+
+  // ── Payout details (professional) ───────────────────────────────────────────
+  const [payoutId, setPayoutId] = useState(authUser?.professional?.razorpayAccountId || "");
+  const [editingPayout, setEditingPayout] = useState(false);
+  const [payoutSaving, setPayoutSaving] = useState(false);
+
+  // ── Notification preferences ────────────────────────────────────────────────
+  const [notifPrefs, setNotifPrefs] = useState(null);
+  const [notifLoading, setNotifLoading] = useState(false);
+
+  // ── Billing: payment history (developer) / earnings (professional) ─────────
+  const [payments, setPayments] = useState(null);
+  const [earnings, setEarnings] = useState(null);
+  const [earningTxns, setEarningTxns] = useState(null);
+  const [billingLoading, setBillingLoading] = useState(false);
+
   // ── Account state ──────────────────────────────────────────────────────────
   const [email, setEmail] = useState(authUser?.email || "");
   const [pwForm, setPwForm] = useState({ current: "", next: "", confirm: "" });
@@ -121,6 +145,12 @@ export const Settings = () => {
     setRate(authUser.professional?.hourlyRatePaise ? Math.round(authUser.professional.hourlyRatePaise / 100) : "");
     setDomain(isPro ? authUser.professional?.domain || "" : authUser.developer?.domain || "");
     setPhotoUrl(authUser.avatarUrl || null);
+    const links = isPro ? authUser.professional : authUser.developer;
+    setLinkedin(links?.linkedinUrl || "");
+    setGithub(links?.githubUrl || "");
+    setPortfolio(links?.portfolioUrl || "");
+    setResumeUrl(authUser.developer?.resumeUrl || null);
+    setPayoutId(authUser.professional?.razorpayAccountId || "");
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authUser?.id]);
 
@@ -161,9 +191,10 @@ export const Settings = () => {
   const saveProfile = async () => {
     setSaving(true);
     try {
+      const links = { linkedinUrl: linkedin.trim(), githubUrl: github.trim(), portfolioUrl: portfolio.trim() };
       const payload = isPro
-        ? { name, headline, bio, domain, hourlyRatePaise: rate ? Math.round(Number(rate) * 100) : undefined }
-        : { name, headline, bio, domain, skills };
+        ? { name, headline, bio, domain, hourlyRatePaise: rate ? Math.round(Number(rate) * 100) : undefined, ...links }
+        : { name, headline, bio, domain, skills, ...links };
       await api.put("/api/me/profile", payload);
       await refreshMe();
       toast.success("Profile saved.");
@@ -174,6 +205,78 @@ export const Settings = () => {
       setSaving(false);
     }
   };
+
+  // ── Resume ─────────────────────────────────────────────────────────────────
+  const onResumePick = async (e) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    if (f.type !== "application/pdf") { toast.error("Resume must be a PDF."); return; }
+    if (f.size > 10 * 1024 * 1024) { toast.error("Resume must be under 10 MB."); return; }
+    setResumeUploading(true);
+    try {
+      const res = await api.upload("/api/me/resume", f);
+      setResumeUrl(res.resumeUrl);
+      toast.success("Resume updated.");
+    } catch {
+      toast.error("Resume upload failed. Try again.");
+    } finally {
+      setResumeUploading(false);
+      e.target.value = "";
+    }
+  };
+
+  // ── Payout details (professional) ───────────────────────────────────────────
+  const savePayout = async () => {
+    setPayoutSaving(true);
+    try {
+      await api.put("/api/me/profile", { razorpayAccountId: payoutId.trim() });
+      await refreshMe();
+      setEditingPayout(false);
+      toast.success("Payout details saved.");
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Couldn't save payout details.");
+    } finally {
+      setPayoutSaving(false);
+    }
+  };
+
+  // ── Notification preferences ────────────────────────────────────────────────
+  useEffect(() => {
+    if (section !== 2 || notifPrefs || notifLoading) return;
+    setNotifLoading(true);
+    api.get("/api/me/notification-preferences")
+      .then(setNotifPrefs)
+      .catch(() => toast.error("Couldn't load notification settings."))
+      .finally(() => setNotifLoading(false));
+  }, [section, notifPrefs, notifLoading]);
+
+  const toggleNotifPref = async (key) => {
+    const prev = notifPrefs;
+    const next = { ...notifPrefs, [key]: !notifPrefs[key] };
+    setNotifPrefs(next);
+    try {
+      await api.put("/api/me/notification-preferences", next);
+    } catch {
+      setNotifPrefs(prev);
+      toast.error("Couldn't save — try again.");
+    }
+  };
+
+  // ── Billing data ─────────────────────────────────────────────────────────────
+  useEffect(() => {
+    if (section !== 3 || billingLoading || payments || earnings) return;
+    setBillingLoading(true);
+    const load = isPro
+      ? Promise.all([
+          api.get("/api/payments/earnings"),
+          api.get("/api/payments/earnings/transactions?size=20"),
+        ]).then(([e, t]) => { setEarnings(e); setEarningTxns(t.content || []); })
+      : api.get("/api/payments?size=20").then((p) => setPayments(p.content || []));
+    load.catch(() => toast.error("Couldn't load billing data.")).finally(() => setBillingLoading(false));
+  }, [section, isPro, billingLoading, payments, earnings]);
+
+  const fmtInr = (paise) => `₹${((paise || 0) / 100).toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
+  const fmtDate = (iso) => iso ? new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "—";
 
   // ── Password change ────────────────────────────────────────────────────────
   const validatePw = () => {
@@ -325,6 +428,33 @@ export const Settings = () => {
                 </div>
               </Block>
 
+              <Block title="Links" desc="Shown on your profile — pulled from onboarding, editable anytime.">
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  <Input label="LinkedIn URL" value={linkedin} onChange={(e) => setLinkedin(e.target.value)} placeholder="https://linkedin.com/in/…" />
+                  <Input label="GitHub URL" value={github} onChange={(e) => setGithub(e.target.value)} placeholder="https://github.com/…" />
+                  <Input label="Portfolio URL" value={portfolio} onChange={(e) => setPortfolio(e.target.value)} placeholder="https://…" />
+                </div>
+              </Block>
+
+              {!isPro && (
+                <Block title="Resume" desc="AI reads this to tailor interviews to your background.">
+                  <div className="flex items-center gap-4">
+                    {resumeUrl ? (
+                      <a href={resumeUrl} target="_blank" rel="noreferrer" className="flex flex-1 items-center gap-3 rounded-xl border border-line bg-bg px-4 py-3 text-[13.5px] text-ink hover:border-line-strong transition-colors">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><path d="M14 2v6h6"/></svg>
+                        View current resume
+                      </a>
+                    ) : (
+                      <p className="flex-1 text-[13px] text-ink-3">No resume uploaded yet.</p>
+                    )}
+                    <input ref={resumeInputRef} type="file" accept="application/pdf" onChange={onResumePick} className="hidden" aria-label="Upload resume" />
+                    <Button variant="outline" size="sm" disabled={resumeUploading} onClick={() => resumeInputRef.current?.click()}>
+                      {resumeUploading ? "Uploading…" : resumeUrl ? "Replace" : "Upload"}
+                    </Button>
+                  </div>
+                </Block>
+              )}
+
               <Block
                 title={isPro ? "Rate & domain" : "Skills & domain"}
                 desc={isPro ? "Buyers see this." : "Affects AI question targeting and matching."}
@@ -420,27 +550,35 @@ export const Settings = () => {
           {/* ── NOTIFICATIONS ─────────────────────────────────────────────── */}
           {section === 2 && (
             <Block title="Notification channels" desc="Pick what reaches you.">
-              <div className="mb-3 grid grid-cols-[1fr_64px_64px] items-center gap-4 border-b border-line pb-2">
-                <span />
-                <span className="eyebrow text-ink-3 text-center">Email</span>
-                <span className="eyebrow text-ink-3 text-center">Push</span>
-              </div>
-              <ul className="divide-y divide-line">
-                {[
-                  { l: "New session requests", e: true, p: true },
-                  { l: "Session reminders (1h before)", e: true, p: true },
-                  { l: "AI report ready", e: true, p: false },
-                  { l: "Weekly summary", e: true, p: false },
-                  { l: "Community replies to your posts", e: false, p: true },
-                  { l: "Product updates", e: false, p: false },
-                ].map((row, i) => (
-                  <li key={i} className="grid grid-cols-[1fr_64px_64px] items-center gap-4 py-3">
-                    <p className="text-[13.5px] text-ink">{row.l}</p>
-                    <div className="flex justify-center"><Toggle defaultChecked={row.e} /></div>
-                    <div className="flex justify-center"><Toggle defaultChecked={row.p} /></div>
-                  </li>
-                ))}
-              </ul>
+              {notifLoading && !notifPrefs && (
+                <p className="py-6 text-center text-[13px] text-ink-3">Loading…</p>
+              )}
+              {notifPrefs && (
+                <>
+                  <div className="mb-3 grid grid-cols-[1fr_64px_64px] items-center gap-4 border-b border-line pb-2">
+                    <span />
+                    <span className="eyebrow text-ink-3 text-center">Email</span>
+                    <span className="eyebrow text-ink-3 text-center">Push</span>
+                  </div>
+                  <ul className="divide-y divide-line">
+                    {[
+                      { l: "New session requests", eKey: "sessionRequestsEmail", pKey: "sessionRequestsPush" },
+                      { l: "Session reminders (1h before)", eKey: "sessionRemindersEmail", pKey: "sessionRemindersPush" },
+                      { l: "AI report ready", eKey: "aiReportEmail", pKey: "aiReportPush" },
+                      { l: "Weekly summary", eKey: "weeklySummaryEmail", pKey: "weeklySummaryPush" },
+                      { l: "Community replies to your posts", eKey: "communityRepliesEmail", pKey: "communityRepliesPush" },
+                      { l: "Product updates", eKey: "productUpdatesEmail", pKey: "productUpdatesPush" },
+                    ].map((row) => (
+                      <li key={row.eKey} className="grid grid-cols-[1fr_64px_64px] items-center gap-4 py-3">
+                        <p className="text-[13.5px] text-ink">{row.l}</p>
+                        <div className="flex justify-center"><Toggle checked={notifPrefs[row.eKey]} onChange={() => toggleNotifPref(row.eKey)} label={`${row.l} email`} /></div>
+                        <div className="flex justify-center"><Toggle checked={notifPrefs[row.pKey]} onChange={() => toggleNotifPref(row.pKey)} label={`${row.l} push`} /></div>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="mt-4 eyebrow text-ink-4">"AI report ready" and "Weekly summary" have no automated sender wired up yet — your preference is saved but nothing triggers on those events yet.</p>
+                </>
+              )}
             </Block>
           )}
 
@@ -450,28 +588,97 @@ export const Settings = () => {
               <Block title="Payment method" desc={isPro ? "Where your earnings get paid out." : "Used to pay professionals."}>
                 {isPro ? (
                   <div className="rounded-xl border border-line bg-bg-elevated p-4">
-                    <p className="text-[13.5px] text-ink">Razorpay payout · UPI</p>
-                    <p className="mt-1 eyebrow text-ink-3">{authUser?.professional?.upiId || "Not set — add a payout method"}</p>
-                    <Button variant="outline" size="sm" className="mt-3">Update payout details</Button>
+                    <p className="text-[13.5px] text-ink">Razorpay payout · UPI / account ref</p>
+                    {editingPayout ? (
+                      <div className="mt-2 flex items-center gap-2">
+                        <div className="flex-1">
+                          <Input value={payoutId} onChange={(e) => setPayoutId(e.target.value)} placeholder="you@upi or account ref" />
+                        </div>
+                        <Button size="sm" disabled={payoutSaving} onClick={savePayout}>{payoutSaving ? "Saving…" : "Save"}</Button>
+                        <Button variant="ghost" size="sm" onClick={() => { setEditingPayout(false); setPayoutId(authUser?.professional?.razorpayAccountId || ""); }}>Cancel</Button>
+                      </div>
+                    ) : (
+                      <>
+                        <p className="mt-1 eyebrow text-ink-3">{payoutId || "Not set — add a payout method"}</p>
+                        <Button variant="outline" size="sm" className="mt-3" onClick={() => setEditingPayout(true)}>
+                          {payoutId ? "Update payout details" : "Add payout details"}
+                        </Button>
+                      </>
+                    )}
                   </div>
                 ) : (
                   <div className="rounded-xl border border-line bg-bg-elevated p-4">
                     <p className="text-[13.5px] text-ink">Charged per session via Razorpay</p>
                     <p className="mt-1 eyebrow text-ink-3">Pay at booking time — no card stored here</p>
-                    <Button variant="outline" size="sm" className="mt-3">Manage via Razorpay →</Button>
                   </div>
                 )}
               </Block>
 
-              <Block title={isPro ? "Earnings summary" : "Payment history"} desc={isPro ? "Last 30 days." : "Past sessions."}>
-                <div className="rounded-xl border border-line bg-bg-elevated overflow-hidden">
-                  <div className="flex items-center justify-center py-8 text-center px-6">
-                    <div>
-                      <p className="text-[13.5px] text-ink-3">Payment history loads from your account.</p>
-                      <p className="eyebrow text-ink-4 mt-1">Connect to view transactions.</p>
+              <Block title={isPro ? "Earnings summary" : "Payment history"} desc={isPro ? "Lifetime + this month." : "Past sessions."}>
+                {billingLoading && (
+                  <p className="py-6 text-center text-[13px] text-ink-3">Loading…</p>
+                )}
+
+                {!billingLoading && isPro && earnings && (
+                  <>
+                    <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                      {[
+                        ["Total earned", fmtInr(earnings.totalEarnedPaise)],
+                        ["This month", fmtInr(earnings.thisMonthPaise)],
+                        ["Last month", fmtInr(earnings.lastMonthPaise)],
+                        ["Sessions", earnings.totalSessions ?? 0],
+                      ].map(([l, v]) => (
+                        <div key={l} className="rounded-xl border border-line bg-bg-elevated p-3">
+                          <p className="eyebrow text-ink-3">{l}</p>
+                          <p className="mt-1 text-[16px] font-medium text-ink">{v}</p>
+                        </div>
+                      ))}
                     </div>
+                    <div className="mt-4 rounded-xl border border-line bg-bg-elevated overflow-hidden">
+                      {!earningTxns?.length ? (
+                        <p className="py-8 text-center text-[13px] text-ink-3">No earnings yet.</p>
+                      ) : (
+                        <ul className="divide-y divide-line">
+                          {earningTxns.map((t) => (
+                            <li key={t.paymentId} className="flex items-center justify-between gap-3 px-4 py-3">
+                              <div className="min-w-0">
+                                <p className="truncate text-[13px] text-ink">{t.developerName || "Developer"} · {t.domain || "Session"}</p>
+                                <p className="eyebrow text-ink-4">{fmtDate(t.date)}{t.durationMin ? ` · ${t.durationMin} min` : ""}</p>
+                              </div>
+                              <div className="shrink-0 text-right">
+                                <p className="text-[13px] font-medium text-ink">{fmtInr(t.amountPaise)}</p>
+                                <p className="eyebrow text-ink-4">{t.status}</p>
+                              </div>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  </>
+                )}
+
+                {!billingLoading && !isPro && (
+                  <div className="rounded-xl border border-line bg-bg-elevated overflow-hidden">
+                    {!payments?.length ? (
+                      <p className="py-8 text-center text-[13px] text-ink-3">No payments yet.</p>
+                    ) : (
+                      <ul className="divide-y divide-line">
+                        {payments.map((p) => (
+                          <li key={p.id} className="flex items-center justify-between gap-3 px-4 py-3">
+                            <div>
+                              <p className="text-[13px] text-ink">Session #{p.sessionId}</p>
+                              <p className="eyebrow text-ink-4">{fmtDate(p.createdAt)}</p>
+                            </div>
+                            <div className="text-right">
+                              <p className="text-[13px] font-medium text-ink">{fmtInr(p.amountPaise)}</p>
+                              <p className={cn("eyebrow", p.status === "SUCCESS" ? "text-success" : p.status === "FAILED" ? "text-danger" : "text-ink-4")}>{p.status}</p>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                   </div>
-                </div>
+                )}
               </Block>
             </>
           )}
@@ -528,12 +735,12 @@ const Block = ({ title, desc, children }) => (
   </div>
 );
 
-const Toggle = ({ label, defaultChecked }) => {
-  const [on, setOn] = useState(!!defaultChecked);
+const Toggle = ({ label, checked, onChange }) => {
+  const on = !!checked;
   return (
     <button
       type="button"
-      onClick={() => setOn((v) => !v)}
+      onClick={() => onChange?.(!on)}
       className="inline-flex items-center gap-2"
       aria-pressed={on}
       aria-label={label || "Toggle"}

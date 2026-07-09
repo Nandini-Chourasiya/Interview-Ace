@@ -55,6 +55,7 @@ public class UserService {
                     p.getResponseRatePct(), p.getAvgResponseMin(),
                     p.isVerified(), p.isAvailable(),
                     p.getLinkedinUrl(), p.getGithubUrl(), p.getPortfolioUrl(),
+                    p.getRazorpayAccountId(),
                     p.getSkills(), p.getLanguages()
                 );
             }
@@ -99,6 +100,7 @@ public class UserService {
             if (req.linkedinUrl() != null) p.setLinkedinUrl(req.linkedinUrl().trim());
             if (req.githubUrl() != null) p.setGithubUrl(req.githubUrl().trim());
             if (req.portfolioUrl() != null) p.setPortfolioUrl(req.portfolioUrl().trim());
+            if (req.razorpayAccountId() != null) p.setRazorpayAccountId(req.razorpayAccountId().trim());
             if (req.skills() != null) p.setSkills(new HashSet<>(req.skills()));
             if (req.languages() != null) p.setLanguages(new HashSet<>(req.languages()));
             proProfiles.save(p);

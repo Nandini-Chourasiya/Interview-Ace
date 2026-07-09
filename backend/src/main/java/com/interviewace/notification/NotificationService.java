@@ -1,6 +1,7 @@
 package com.interviewace.notification;
 
 import com.interviewace.notification.domain.Notification;
+import com.interviewace.notification.domain.NotificationCategory;
 import com.interviewace.notification.domain.NotificationType;
 import com.interviewace.notification.dto.NotificationDto;
 import org.slf4j.Logger;
@@ -19,17 +20,27 @@ public class NotificationService {
 
     private final NotificationRepository repo;
     private final SimpMessagingTemplate broker;
+    private final NotificationPreferenceService preferences;
 
-    public NotificationService(NotificationRepository repo, SimpMessagingTemplate broker) {
+    public NotificationService(NotificationRepository repo, SimpMessagingTemplate broker,
+                               NotificationPreferenceService preferences) {
         this.repo = repo;
         this.broker = broker;
+        this.preferences = preferences;
     }
 
     /**
      * Create a notification, persist it, and broadcast to the user's WebSocket queue.
      * Broadcast failure (e.g. user offline) is non-fatal — persistence is what matters.
+     * Returns null (and skips delivery entirely) if the user has muted this type's
+     * category in their notification preferences — types with no gateable category
+     * (transactional/real-time events) are never suppressed.
      */
     public NotificationDto notify(Long userId, NotificationType type, String title, String body, String url) {
+        NotificationCategory category = NotificationCategory.forType(type);
+        if (category != null && !preferences.isEnabled(userId, category)) {
+            return null;
+        }
         Notification saved = repo.save(new Notification(userId, type, title, body, url));
         NotificationDto dto = NotificationDto.from(saved);
         try {

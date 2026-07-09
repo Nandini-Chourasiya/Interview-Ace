@@ -1,6 +1,8 @@
 package com.interviewace.user;
 
 import com.interviewace.files.FileStorageService;
+import com.interviewace.notification.NotificationPreferenceService;
+import com.interviewace.notification.dto.NotificationPreferenceDto;
 import com.interviewace.security.CurrentUser;
 import com.interviewace.user.dto.AvailabilityDto;
 import com.interviewace.user.dto.MeResponse;
@@ -24,15 +26,28 @@ public class UserController {
     private final StatsService stats;
     private final AvailabilityService availability;
     private final com.interviewace.user.service.AccountDeletionService accountDeletion;
+    private final NotificationPreferenceService notificationPreferences;
 
     public UserController(UserService userService, FileStorageService files, StatsService stats,
                           AvailabilityService availability,
-                          com.interviewace.user.service.AccountDeletionService accountDeletion) {
+                          com.interviewace.user.service.AccountDeletionService accountDeletion,
+                          NotificationPreferenceService notificationPreferences) {
         this.userService = userService;
         this.files = files;
         this.stats = stats;
         this.availability = availability;
         this.accountDeletion = accountDeletion;
+        this.notificationPreferences = notificationPreferences;
+    }
+
+    @GetMapping("/notification-preferences")
+    public NotificationPreferenceDto getNotificationPreferences() {
+        return notificationPreferences.get(CurrentUser.id());
+    }
+
+    @PutMapping("/notification-preferences")
+    public NotificationPreferenceDto updateNotificationPreferences(@RequestBody NotificationPreferenceDto body) {
+        return notificationPreferences.update(CurrentUser.id(), body);
     }
 
     @GetMapping

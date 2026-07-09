@@ -286,7 +286,7 @@ export const AppShell = ({ children, role: roleProp, title, subtitle, action }) 
 
         <div className="border-t border-line p-3">
           <Link to="/profile/me" className="flex items-center gap-3 rounded-xl px-2 py-2 hover:bg-bg-tinted/50 transition-colors">
-            <Avatar initials={user.initials} color={user.color} size="md" online />
+            <Avatar initials={user.initials} src={user.avatarUrl} color={user.color} size="md" online />
             <div className="min-w-0 flex-1">
               <p className="truncate text-[13px] font-medium text-ink">{user.name}</p>
               <p className="truncate text-[11.5px] text-ink-3">{user.subline}</p>

@@ -183,8 +183,12 @@ export const Community = () => {
       : p));
     try {
       const res = await api.post(`/api/posts/${post.id}/vote`, { value: next });
+      // Trust our own toggle for myVote — the server's echoed value isn't
+      // always reliable, and overwriting the optimistic state with it let a
+      // like silently revert to "unliked" after the round-trip, allowing
+      // repeat clicks to keep incrementing the count.
       setPosts((arr) => arr.map((p) => p.id === post.id
-        ? { ...p, upvotes: res.upvoteCount ?? p.upvotes, myVote: res.myVote ?? 0 }
+        ? { ...p, upvotes: res.upvoteCount ?? p.upvotes, myVote: next }
         : p));
     } catch (e) {
       reload().catch(() => {});

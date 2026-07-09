@@ -67,6 +67,7 @@ export const LiveRoom = () => {
   const localVideoRef = useRef(null);
   const remoteVideoRef = useRef(null);
   const remotePipRef = useRef(null);   // small remote tile shown in code view
+  const remoteAudioRef = useRef(null); // ALWAYS-mounted audio sink for the peer
   const byeSentRef = useRef(false);    // send the leave signal at most once
   const remoteLeftRef = useRef(false); // ignore late signals after the peer left
   const wasConnectedRef = useRef(false); // peer reached "connected" at least once
@@ -318,13 +319,21 @@ export const LiveRoom = () => {
     }
   }, [localStream, cam, view]);
   useEffect(() => {
+    // AUDIO plays through a dedicated, always-mounted <audio> element — the
+    // <video> only exists while the peer's camera is on, so tying audio to
+    // it silenced the call whenever the camera was (or was believed) off.
+    if (remoteAudioRef.current && remoteStream) {
+      remoteAudioRef.current.srcObject = remoteStream;
+      remoteAudioRef.current.play?.()
+        .then(() => setNeedsTapToPlay(false))
+        .catch(() => setNeedsTapToPlay(true));
+    }
     if (remoteVideoRef.current && remoteStream) {
       remoteVideoRef.current.srcObject = remoteStream;
       // First-ever visits can hit the browser autoplay policy (no prior
       // media engagement) — surface a tap-to-play overlay instead of
       // leaving a silent black tile.
       remoteVideoRef.current.play?.()
-        .then(() => setNeedsTapToPlay(false))
         .catch(() => setNeedsTapToPlay(true));
     }
   }, [remoteStream, view, remoteCamOn]);
@@ -563,8 +572,12 @@ export const LiveRoom = () => {
           <div className={cn("absolute inset-0 grid grid-cols-1 lg:grid-cols-[1fr_280px] gap-3 p-3", view !== "video" && "hidden")}>
               {/* Remote */}
               <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#1a1a1a] to-[#222]">
+                {/* Audio sink lives OUTSIDE the camera conditional so the peer
+                    stays audible with their camera off; the <video> is muted
+                    so sound never plays doubled. */}
+                {remoteStream && <audio ref={remoteAudioRef} autoPlay />}
                 {remoteStream && remoteCamOn ? (
-                  <video ref={remoteVideoRef} autoPlay playsInline className="h-full w-full object-cover" />
+                  <video ref={remoteVideoRef} autoPlay playsInline muted className="h-full w-full object-cover" />
                 ) : (
                   <div className="absolute inset-0 flex flex-col items-center justify-center gap-3">
                     <div className="h-32 w-32 rounded-full bg-brand-lime flex items-center justify-center text-black font-mono text-[28px]">{counterpart.initials}</div>
@@ -587,11 +600,17 @@ export const LiveRoom = () => {
                 {needsTapToPlay && remoteStream && (
                   <button
                     onClick={() => {
-                      remoteVideoRef.current?.play?.().then(() => setNeedsTapToPlay(false)).catch(() => {});
+                      // The click IS the user gesture the autoplay policy
+                      // wants — retry BOTH sinks (the old handler only
+                      // retried the video element, which doesn't exist while
+                      // the peer's camera is off, so audio stayed dead).
+                      remoteAudioRef.current?.play?.().catch(() => {});
+                      remoteVideoRef.current?.play?.().catch(() => {});
+                      setNeedsTapToPlay(false);
                     }}
                     className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-black/70 text-white"
                   >
-                    <span className="pill bg-white px-5 py-2.5 font-mono text-[12px] uppercase tracking-wider text-black">▶ Click to start video</span>
+                    <span className="pill bg-white px-5 py-2.5 font-mono text-[12px] uppercase tracking-wider text-black">▶ Click to start video &amp; audio</span>
                     <span className="text-[11px] text-white/50">Your browser blocked autoplay</span>
                   </button>
                 )}

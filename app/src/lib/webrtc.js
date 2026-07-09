@@ -74,11 +74,27 @@ export class PeerMesh {
         st.ignoreOffer = !st.polite && collision;
         if (st.ignoreOffer) return; // impolite peer ignores; its own offer wins
         await pc.setRemoteDescription(payload); // polite peer: implicit rollback
+        await this._flushCandidates(pc, st);
         await pc.setLocalDescription();         // create + set answer
         await this.sendSignal(fromUserId, "answer", this._desc(pc));
       } else if (type === "answer") {
+        // STALE-ANSWER GUARD: with redial/recovery loops a connection can be
+        // replaced while an answer from the previous negotiation is still in
+        // flight. Applying it in "stable" throws and poisons the connection —
+        // only accept an answer while we actually have an offer outstanding.
+        if (pc.signalingState !== "have-local-offer") return;
         await pc.setRemoteDescription(payload);
+        await this._flushCandidates(pc, st);
       } else if (type === "ice" && payload) {
+        // EARLY-CANDIDATE QUEUE: candidates routinely arrive before the
+        // offer/answer they belong to. Applying them with no remote
+        // description throws and LOSES the candidate — often leaving the
+        // connection unable to find any working network path. Buffer them
+        // and flush right after the remote description is set.
+        if (!pc.remoteDescription) {
+          st.pendingCandidates.push(payload);
+          return;
+        }
         try {
           await pc.addIceCandidate(payload);
         } catch (e) {
@@ -87,6 +103,14 @@ export class PeerMesh {
       }
     } catch (e) {
       console.warn(`signal(${type}) from ${fromUserId} failed:`, e);
+    }
+  }
+
+  async _flushCandidates(pc, st) {
+    const queued = st.pendingCandidates.splice(0);
+    for (const c of queued) {
+      try { await pc.addIceCandidate(c); }
+      catch (e) { if (!st.ignoreOffer) console.warn("queued addIceCandidate failed", e); }
     }
   }
 
@@ -150,7 +174,7 @@ export class PeerMesh {
   _makePc(peerId) {
     const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
     // Higher id = polite (rolls back on collision). Deterministic per pair.
-    const st = { makingOffer: false, ignoreOffer: false, polite: this.selfId > peerId };
+    const st = { makingOffer: false, ignoreOffer: false, polite: this.selfId > peerId, pendingCandidates: [] };
     this.neg.set(peerId, st);
 
     // Attach local tracks; where we have none, add recvonly transceivers so the

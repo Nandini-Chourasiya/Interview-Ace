@@ -22,15 +22,26 @@ const STUN_SERVERS = [
   { urls: "stun:stun1.l.google.com:19302" },
 ];
 
-// Production needs a TURN relay for users behind symmetric NATs — configure
-// via env (VITE_TURN_URL=turn:host:3478, VITE_TURN_USERNAME, VITE_TURN_CREDENTIAL).
-const ICE_SERVERS = import.meta.env.VITE_TURN_URL
-  ? [...STUN_SERVERS, {
+// TURN relay — REQUIRED for users behind symmetric/carrier-grade NAT (very
+// common on Indian ISPs and mobile data): without it the SDP handshake
+// succeeds ("LIVE") but no media ever flows — black tile, no audio.
+// Default: Open Relay (Metered's free public TURN). Override with your own
+// via env (VITE_TURN_URL=turn:host:3478, VITE_TURN_USERNAME, VITE_TURN_CREDENTIAL)
+// for guaranteed capacity before real launch.
+const TURN_SERVERS = import.meta.env.VITE_TURN_URL
+  ? [{
       urls: import.meta.env.VITE_TURN_URL,
       username: import.meta.env.VITE_TURN_USERNAME || "",
       credential: import.meta.env.VITE_TURN_CREDENTIAL || "",
     }]
-  : STUN_SERVERS;
+  : [
+      { urls: "turn:openrelay.metered.ca:80", username: "openrelayproject", credential: "openrelayproject" },
+      { urls: "turn:openrelay.metered.ca:443", username: "openrelayproject", credential: "openrelayproject" },
+      // TCP fallback punches through the strictest firewalls/proxies.
+      { urls: "turn:openrelay.metered.ca:443?transport=tcp", username: "openrelayproject", credential: "openrelayproject" },
+    ];
+
+const ICE_SERVERS = [...STUN_SERVERS, ...TURN_SERVERS];
 
 export class PeerMesh {
   constructor({ selfId, localStream, sendSignal, onRemoteStream, onPeerClose, onPeerState }) {

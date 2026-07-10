@@ -1,7 +1,5 @@
 package com.interviewace.session;
 
-import com.interviewace.ai.MockSessionRepository;
-import com.interviewace.ai.domain.MockSession;
 import com.interviewace.security.JwtService.AuthenticatedPrincipal;
 import com.interviewace.session.dto.ChatMessage;
 import com.interviewace.session.dto.SignalingMessage;
@@ -30,13 +28,13 @@ public class LiveRoomSocketController {
     private static final Logger log = LoggerFactory.getLogger(LiveRoomSocketController.class);
 
     private final SimpMessagingTemplate broker;
-    private final MockSessionRepository sessions;
+    private final SessionParticipants participants;
     private final com.interviewace.session.service.SessionChatLog chatLog;
 
-    public LiveRoomSocketController(SimpMessagingTemplate broker, MockSessionRepository sessions,
+    public LiveRoomSocketController(SimpMessagingTemplate broker, SessionParticipants participants,
                                     com.interviewace.session.service.SessionChatLog chatLog) {
         this.broker = broker;
-        this.sessions = sessions;
+        this.participants = participants;
         this.chatLog = chatLog;
     }
 
@@ -94,12 +92,8 @@ public class LiveRoomSocketController {
         return (p instanceof AuthenticatedPrincipal ap) ? ap : null;
     }
 
+    // Shared with the SUBSCRIBE-time check in WebSocketConfig.
     private boolean isParticipant(Long sessionId, Long userId) {
-        MockSession s = sessions.findById(sessionId).orElse(null);
-        if (s == null) return false;
-        if (s.getDeveloper() != null && s.getDeveloper().getId().equals(userId)) return true;
-        if (s.getProfessional() != null && s.getProfessional().getId().equals(userId)) return true;
-        if (s.getStrangerOpponent() != null && s.getStrangerOpponent().getId().equals(userId)) return true;
-        return false;
+        return participants.isParticipant(sessionId, userId);
     }
 }

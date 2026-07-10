@@ -106,13 +106,13 @@ public class GdRoomService {
                 for (GdRoom r : joinable) {
                     // already a participant? rejoin same room
                     if (myActiveRoomIds.contains(r.getId())) {
-                        return new JoinResultDto(r.getId(), false, detailFor(r, userId));
+                        return new JoinResultDto(r.getRoomCode(), false, detailFor(r, userId));
                     }
                     long active = participants.countByRoomIdAndLeftAtIsNull(r.getId());
                     if (active < r.getMaxMembers()) {
                         addParticipant(r, userId);
                         broadcastState(r.getId());
-                        return new JoinResultDto(r.getId(), false, detailFor(r, userId));
+                        return new JoinResultDto(r.getRoomCode(), false, detailFor(r, userId));
                     }
                 }
 
@@ -120,22 +120,27 @@ public class GdRoomService {
                 GdRoom created = createRoom(userId, category, null, null, null);
                 addParticipant(created, userId);
                 broadcastState(created.getId());
-                return new JoinResultDto(created.getId(), true, detailFor(created, userId));
+                return new JoinResultDto(created.getRoomCode(), true, detailFor(created, userId));
             });
         }
     }
 
-    public JoinResultDto join(Long userId, Long roomId) {
+    public JoinResultDto join(Long userId, String roomCode) {
         validateDeveloper(userId);
-        GdRoom r = rooms.findById(roomId).orElseThrow(() -> ApiException.notFound("GD room"));
-        if (r.getStatus() == RoomStatus.ENDED) {
-            throw ApiException.badRequest("Room already ended");
+        GdRoom r = requireByCode(roomCode);
+        // Only publicly-joinable rooms (the same statuses the lobby lists) can
+        // be entered through this path. Anything else answers with the same
+        // 404 as a non-existent code, so ended/private rooms don't leak their
+        // existence through a different status code.
+        if (r.getStatus() != RoomStatus.WAITING && r.getStatus() != RoomStatus.ACTIVE) {
+            throw ApiException.notFound("GD room");
         }
+        Long roomId = r.getId();
         JoinResultDto result;
         synchronized (joinLock) {
             result = joinTx.execute(tx -> {
                 if (participants.findByRoomIdAndUserIdAndLeftAtIsNull(roomId, userId).isPresent()) {
-                    return new JoinResultDto(r.getId(), false, detailFor(r, userId));
+                    return new JoinResultDto(r.getRoomCode(), false, detailFor(r, userId));
                 }
                 long active = participants.countByRoomIdAndLeftAtIsNull(roomId);
                 if (active >= r.getMaxMembers()) {
@@ -147,7 +152,17 @@ public class GdRoomService {
         }
         if (result != null) return result;
         broadcastState(roomId);
-        return new JoinResultDto(roomId, false, detailFor(r, userId));
+        return new JoinResultDto(r.getRoomCode(), false, detailFor(r, userId));
+    }
+
+    /**
+     * Resolves a public room code to the room, answering 404 for unknown codes.
+     * Every externally-reachable path goes through this — the numeric id never
+     * appears in URLs, so rooms can't be enumerated.
+     */
+    public GdRoom requireByCode(String roomCode) {
+        if (roomCode == null || roomCode.isBlank()) throw ApiException.notFound("GD room");
+        return rooms.findByRoomCode(roomCode).orElseThrow(() -> ApiException.notFound("GD room"));
     }
 
     public GdRoomDto create(Long userId, CreateRoomDto dto) {
@@ -225,8 +240,19 @@ public class GdRoomService {
         }
     }
 
+    // Same construction as StrangerMatchService.generateRoomCode ("rm-" codes):
+    // 8 secure-random bytes → 16 hex chars, prefixed for readability.
+    private final java.security.SecureRandom random = new java.security.SecureRandom();
+
+    private String generateRoomCode() {
+        byte[] bytes = new byte[8];
+        random.nextBytes(bytes);
+        return "gd-" + java.util.HexFormat.of().formatHex(bytes);
+    }
+
     private GdRoom createRoom(Long userId, String category, String topic, Integer maxMembers, Integer durationSec) {
         GdRoom r = new GdRoom();
+        r.setRoomCode(generateRoomCode());
         r.setHostId(userId);
         r.setStatus(RoomStatus.WAITING);
         r.setMaxMembers(maxMembers == null ? 10 : maxMembers);
@@ -271,7 +297,7 @@ public class GdRoomService {
             if (r == null) return null;
             boolean stillIn = p.getLeftAt() == null && r.getStatus() != RoomStatus.ENDED;
             return new com.interviewace.gd.dto.GdHistoryDto(
-                r.getId(), r.getTopic(), r.getCategory(), r.getStatus().name(),
+                r.getRoomCode(), r.getTopic(), r.getCategory(), r.getStatus().name(),
                 p.getJoinedAt(), p.getLeftAt(), r.getEndedAt(), p.getXpEarned(), stillIn);
         }).filter(java.util.Objects::nonNull).toList();
     }
@@ -304,7 +330,7 @@ public class GdRoomService {
     private GdRoomDto toRoomDto(GdRoom r) {
         int members = (int) participants.countByRoomIdAndLeftAtIsNull(r.getId());
         return new GdRoomDto(
-            r.getId(), r.getTopic(), r.getCategory(), r.getStatus(),
+            r.getRoomCode(), r.getTopic(), r.getCategory(), r.getStatus(),
             members, r.getMaxMembers(), r.getDurationSec(), r.getXpReward(),
             r.getHostId(), r.getStartedAt(), r.getEndsAt(), r.getCreatedAt()
         );
@@ -334,7 +360,7 @@ public class GdRoomService {
             .map(m -> {
                 User u = userMap.get(m.getUserId());
                 return new GdMessageDto(
-                    m.getId(), m.getRoomId(), m.getUserId(),
+                    m.getId(), m.getUserId(),
                     u == null ? "Unknown" : u.getName(),
                     m.getBody(), m.getCreatedAt()
                 );
@@ -346,7 +372,7 @@ public class GdRoomService {
         }
 
         return new GdRoomDetailDto(
-            r.getId(), r.getTopic(), r.getCategory(), r.getStatus(),
+            r.getRoomCode(), r.getTopic(), r.getCategory(), r.getStatus(),
             r.getMaxMembers(), r.getDurationSec(), r.getXpReward(),
             r.getHostId(), r.getStartedAt(), r.getEndsAt(), secondsRemaining,
             dtoParticipants, recentMessages
@@ -357,8 +383,10 @@ public class GdRoomService {
         try {
             GdRoom r = rooms.findById(roomId).orElse(null);
             if (r == null) return;
+            // Topics are keyed by the public room CODE, matching what clients
+            // (which only ever see the code) subscribe to.
             // selfId=null → no participant flagged as "isSelf"; the client patches that locally
-            broker.convertAndSend("/topic/gd/" + roomId + "/state", detailFor(r, null));
+            broker.convertAndSend("/topic/gd/" + r.getRoomCode() + "/state", detailFor(r, null));
         } catch (Exception e) {
             log.warn("Failed to broadcast state for room {}: {}", roomId, e.getMessage());
         }
@@ -377,20 +405,20 @@ public class GdRoomService {
      * the sender's WebSocket is mid-reconnect, the message is persisted and
      * broadcast to everyone else (and picked up by the clients' detail poll).
      */
-    public GdMessageDto postMessage(Long userId, Long roomId, String body) {
+    public GdMessageDto postMessage(Long userId, GdRoom room, String body) {
         if (body == null || body.isBlank()) {
             throw ApiException.badRequest("Message body required");
         }
-        GdMessage saved = persistMessage(roomId, userId, body.trim());
+        GdMessage saved = persistMessage(room.getId(), userId, body.trim());
         User u = users.findById(userId).orElse(null);
         GdMessageDto dto = new GdMessageDto(
-            saved.getId(), roomId, userId,
+            saved.getId(), userId,
             u == null ? "Unknown" : u.getName(),
             saved.getBody(), saved.getCreatedAt());
         try {
-            broker.convertAndSend("/topic/gd/" + roomId + "/messages", dto);
+            broker.convertAndSend("/topic/gd/" + room.getRoomCode() + "/messages", dto);
         } catch (Exception e) {
-            log.warn("Chat broadcast failed for room {}: {}", roomId, e.getMessage());
+            log.warn("Chat broadcast failed for room {}: {}", room.getId(), e.getMessage());
         }
         return dto;
     }

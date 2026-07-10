@@ -14,6 +14,8 @@ import java.util.Optional;
 
 public interface GdRoomRepository extends JpaRepository<GdRoom, Long> {
 
+    Optional<GdRoom> findByRoomCode(String roomCode);
+
     Page<GdRoom> findByStatusInOrderByCreatedAtDesc(List<RoomStatus> statuses, Pageable pageable);
 
     Page<GdRoom> findByCategoryAndStatusInOrderByCreatedAtDesc(

@@ -1,7 +1,7 @@
 package com.interviewace.gd.dto;
 
 public record JoinResultDto(
-    Long roomId,
+    String roomCode,
     boolean newlyCreated,
     GdRoomDetailDto room
 ) {}

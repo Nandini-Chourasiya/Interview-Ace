@@ -83,6 +83,9 @@ public class RateLimitFilter extends OncePerRequestFilter {
     private static final int ANON_PER_MIN = 60;
     private static final int USER_WRITE_PER_MIN = 60;
     private static final int USER_READ_PER_MIN = 200;
+    private static final int GD_JOIN_PER_MIN = 15;
+    private static final java.util.regex.Pattern GD_JOIN =
+        java.util.regex.Pattern.compile("^/api/gd/rooms/[^/]+/join$");
 
     private Bucket bucketFor(HttpServletRequest req) {
         String path = req.getRequestURI();
@@ -100,6 +103,14 @@ public class RateLimitFilter extends OncePerRequestFilter {
         Long userId = tryExtractUserId(req);
         if (userId == null) {
             return buckets.get("anon:" + ip, k -> newBucket(ANON_PER_MIN, Duration.ofMinutes(1)));
+        }
+
+        // GD room joins get a bucket stricter than the generic write limit:
+        // the join path resolves attacker-supplied room codes, so this blunts
+        // automated code-enumeration attempts (on top of codes being
+        // 64-bit random and thus unguessable in practice).
+        if (GD_JOIN.matcher(path).matches()) {
+            return buckets.get("gdjoin:" + userId, k -> newBucket(GD_JOIN_PER_MIN, Duration.ofMinutes(1)));
         }
 
         // Authenticated user

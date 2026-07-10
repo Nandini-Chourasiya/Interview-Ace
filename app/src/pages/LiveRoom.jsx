@@ -88,8 +88,23 @@ export const LiveRoom = () => {
 
     (async () => {
       try {
-        // Session detail (participant names / counterpart id)
-        const detail = await api.get(`/api/sessions/${sessionId}`).catch(() => null);
+        // Session detail (participant names / counterpart id). Authorization
+        // gate: a 403/404 means this account is NOT a participant — stop HERE,
+        // before turning on camera/mic or subscribing to any room topic.
+        // (Previously the error was swallowed and media/STOMP setup proceeded
+        // anyway, with the failure only surfacing from the retry poll seconds
+        // later.) Other failures (server waking up, network blip) fall through
+        // as detail=null: proceed, and let the retry poll fill the session in —
+        // that path is what makes "waiter navigates before session commit" work.
+        let detail = null;
+        try {
+          detail = await api.get(`/api/sessions/${sessionId}`);
+        } catch (e) {
+          if (e?.status === 403 || e?.status === 404) {
+            if (!cancelled) setConnError("Couldn't load this session for your account — make sure you opened it from the window that got matched.");
+            return;
+          }
+        }
         if (cancelled) return;
         if (detail) setSession(detail);
 

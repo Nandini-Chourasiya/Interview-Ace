@@ -11,6 +11,12 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
+/**
+ * Rooms are addressed externally by their opaque room_code ("gd-…"), never by
+ * the sequential numeric id — the id-based paths made every room enumerable
+ * by iterating /api/gd/rooms/1, /2, ... A numeric value in {code} simply won't
+ * resolve to any room_code and 404s.
+ */
 @RestController
 @RequestMapping("/api/gd")
 @PreAuthorize("hasRole('DEVELOPER')")
@@ -55,43 +61,43 @@ public class GdController {
         return ResponseEntity.ok(gd.create(CurrentUser.id(), dto));
     }
 
-    /** Join a specific room by id. */
-    @PostMapping("/rooms/{id}/join")
-    public ResponseEntity<JoinResultDto> join(@PathVariable Long id) {
-        return ResponseEntity.ok(gd.join(CurrentUser.id(), id));
+    /** Join a specific room by its public code. */
+    @PostMapping("/rooms/{code}/join")
+    public ResponseEntity<JoinResultDto> join(@PathVariable String code) {
+        return ResponseEntity.ok(gd.join(CurrentUser.id(), code));
     }
 
-    @PostMapping("/rooms/{id}/leave")
-    public ResponseEntity<Void> leave(@PathVariable Long id) {
-        gd.leave(CurrentUser.id(), id);
+    @PostMapping("/rooms/{code}/leave")
+    public ResponseEntity<Void> leave(@PathVariable String code) {
+        gd.leave(CurrentUser.id(), gd.requireByCode(code).getId());
         return ResponseEntity.noContent().build();
     }
 
-    @GetMapping("/rooms/{id}")
-    public ResponseEntity<GdRoomDetailDto> detail(@PathVariable Long id) {
-        return ResponseEntity.ok(gd.detail(CurrentUser.id(), id));
+    @GetMapping("/rooms/{code}")
+    public ResponseEntity<GdRoomDetailDto> detail(@PathVariable String code) {
+        return ResponseEntity.ok(gd.detail(CurrentUser.id(), gd.requireByCode(code).getId()));
     }
 
-    @PutMapping("/rooms/{id}/mic")
-    public ResponseEntity<Void> mic(@PathVariable Long id, @Valid @RequestBody ToggleMediaDto dto) {
-        gd.toggleMic(CurrentUser.id(), id, dto.on());
+    @PutMapping("/rooms/{code}/mic")
+    public ResponseEntity<Void> mic(@PathVariable String code, @Valid @RequestBody ToggleMediaDto dto) {
+        gd.toggleMic(CurrentUser.id(), gd.requireByCode(code).getId(), dto.on());
         return ResponseEntity.noContent().build();
     }
 
-    @PutMapping("/rooms/{id}/cam")
-    public ResponseEntity<Void> cam(@PathVariable Long id, @Valid @RequestBody ToggleMediaDto dto) {
-        gd.toggleCam(CurrentUser.id(), id, dto.on());
+    @PutMapping("/rooms/{code}/cam")
+    public ResponseEntity<Void> cam(@PathVariable String code, @Valid @RequestBody ToggleMediaDto dto) {
+        gd.toggleCam(CurrentUser.id(), gd.requireByCode(code).getId(), dto.on());
         return ResponseEntity.noContent().build();
     }
 
     /**
-     * REST chat send. Persists + broadcasts to /topic/gd/{id}/messages.
+     * REST chat send. Persists + broadcasts to /topic/gd/{code}/messages.
      * Unlike the STOMP publish path, this works even while the sender's
      * WebSocket is reconnecting — receivers get it via topic or detail poll.
      */
-    @PostMapping("/rooms/{id}/messages")
-    public ResponseEntity<GdMessageDto> postMessage(@PathVariable Long id,
+    @PostMapping("/rooms/{code}/messages")
+    public ResponseEntity<GdMessageDto> postMessage(@PathVariable String code,
                                                     @Valid @RequestBody com.interviewace.common.dto.SendMessageDto body) {
-        return ResponseEntity.ok(gd.postMessage(CurrentUser.id(), id, body.body()));
+        return ResponseEntity.ok(gd.postMessage(CurrentUser.id(), gd.requireByCode(code), body.body()));
     }
 }

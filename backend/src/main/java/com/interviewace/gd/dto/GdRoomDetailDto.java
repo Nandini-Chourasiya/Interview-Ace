@@ -6,7 +6,7 @@ import java.time.Instant;
 import java.util.List;
 
 public record GdRoomDetailDto(
-    Long id,
+    String code,
     String topic,
     String category,
     RoomStatus status,

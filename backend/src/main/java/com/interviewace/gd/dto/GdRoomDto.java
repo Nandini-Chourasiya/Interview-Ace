@@ -5,7 +5,7 @@ import com.interviewace.gd.domain.RoomStatus;
 import java.time.Instant;
 
 public record GdRoomDto(
-    Long id,
+    String code,
     String topic,
     String category,
     RoomStatus status,

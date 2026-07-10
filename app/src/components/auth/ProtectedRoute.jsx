@@ -42,10 +42,11 @@ export const ProtectedRoute = ({ children, requiredRole }) => {
 
   // Role mismatch: a developer trying to access the professional dashboard, etc.
   if (requiredRole && user.role?.toUpperCase() !== requiredRole.toUpperCase()) {
+    const r = user.role?.toUpperCase();
     const fallback =
-      user.role?.toUpperCase() === "PROFESSIONAL"
-        ? "/dashboard/professional"
-        : "/dashboard/developer";
+      r === "ADMIN" ? "/admin"
+      : r === "PROFESSIONAL" ? "/dashboard/professional"
+      : "/dashboard/developer";
     return <Navigate to={fallback} replace />;
   }
 

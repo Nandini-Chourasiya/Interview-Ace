@@ -86,6 +86,15 @@ export const ProfessionalDashboard = () => {
   return (
     <AppShell role="professional" title="Dashboard" subtitle="Your practice operating system">
       <DashboardMarquee role="professional" />
+      {authUser?.professional && authUser.professional.verified !== true && (
+        <div className="mb-5 flex flex-wrap items-center gap-3 rounded-2xl border border-warning/30 bg-warning/10 px-5 py-4">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--color-warning)" strokeWidth="1.8" strokeLinecap="round"><circle cx="12" cy="12" r="10"/><path d="M12 7v5l3 3"/></svg>
+          <div className="min-w-0 flex-1">
+            <p className="text-[13.5px] font-medium text-ink">Your profile is pending admin approval</p>
+            <p className="text-[12.5px] text-ink-3">Until approved, you're not visible to developers and can't accept session requests. You'll be notified once it's done.</p>
+          </div>
+        </div>
+      )}
       {!ready && <DashboardSkeleton role="professional" />}
       {ready && (
       <div className="flex flex-col gap-5">

@@ -44,7 +44,9 @@ export const Login = () => {
     try {
       const user = await login(form.email, form.password);
       persistRole(user.role.toLowerCase());
-      nav(from || (user.role === "PROFESSIONAL" ? "/dashboard/professional" : "/dashboard/developer"), { replace: true });
+      const home = user.role === "ADMIN" ? "/admin"
+        : user.role === "PROFESSIONAL" ? "/dashboard/professional" : "/dashboard/developer";
+      nav(user.role === "ADMIN" ? home : (from || home), { replace: true });
     } catch (err) {
       const msg = err instanceof ApiError
         ? (err.status === 429 ? "Too many attempts — wait a minute and try again." : err.message)

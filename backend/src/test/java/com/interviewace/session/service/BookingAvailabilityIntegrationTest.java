@@ -57,6 +57,7 @@ class BookingAvailabilityIntegrationTest {
         User pro = addUser("booking-pro@test.local", "Pro", Role.PROFESSIONAL);
         ProfessionalProfile profile = new ProfessionalProfile();
         profile.setUserId(pro.getId());
+        profile.setVerified(true); // booking requires an admin-approved professional
         proProfiles.save(profile);
 
         // Pre-mark the cell AVAILABLE, as a professional would via Schedule.
@@ -87,6 +88,7 @@ class BookingAvailabilityIntegrationTest {
         User pro = addUser("booking-pro2@test.local", "Pro2", Role.PROFESSIONAL);
         ProfessionalProfile profile = new ProfessionalProfile();
         profile.setUserId(pro.getId());
+        profile.setVerified(true); // booking requires an admin-approved professional
         proProfiles.save(profile);
 
         ZonedDateTime nextTuesday3pm = ZonedDateTime.now(ZoneId.of("Asia/Kolkata"))

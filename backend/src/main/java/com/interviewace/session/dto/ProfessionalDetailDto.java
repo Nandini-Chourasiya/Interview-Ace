@@ -19,6 +19,9 @@ public record ProfessionalDetailDto(
     Integer avgResponseMin,
     boolean verified,
     boolean available,
+    String linkedinUrl,
+    String githubUrl,
+    String portfolioUrl,
     Set<String> skills,
     Set<String> languages
 ) {}

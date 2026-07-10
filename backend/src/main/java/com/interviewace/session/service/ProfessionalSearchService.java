@@ -115,6 +115,7 @@ public class ProfessionalSearchService {
             p.getRatingAvg(), p.getReviewCount(),
             p.getResponseRatePct(), p.getAvgResponseMin(),
             p.isVerified(), p.isAvailable(),
+            p.getLinkedinUrl(), p.getGithubUrl(), p.getPortfolioUrl(),
             p.getSkills(), p.getLanguages()
         );
     }

@@ -6,6 +6,9 @@ import com.interviewace.user.dto.AvailabilityDto;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -63,5 +66,29 @@ public class AvailabilityService {
 
         slots.saveAll(toSave);
         return getFor(professionalId);
+    }
+
+    // Matches the timezone the Schedule UI labels its grid with ("Asia/Calcutta (IST)").
+    private static final ZoneId SCHEDULE_ZONE = ZoneId.of("Asia/Kolkata");
+
+    /**
+     * Marks the schedule cell a newly-accepted booking falls into as BOOKED, so
+     * it shows up locked (black) on the professional's Schedule page and can't
+     * be double-booked or edited away. Previously nothing ever wrote BOOKED —
+     * the grid always showed 0 booked regardless of how many sessions were
+     * scheduled. If the slot wasn't marked AVAILABLE first (e.g. the developer
+     * proposed a time outside the grid), it's created as BOOKED directly so
+     * the session is still reflected.
+     */
+    public void markBooked(Long professionalId, Instant chosenSlot) {
+        if (chosenSlot == null) return;
+        ZonedDateTime local = chosenSlot.atZone(SCHEDULE_ZONE);
+        // Grid is Mon=0..Sun=6; ZonedDateTime's DayOfWeek is Mon=1..Sun=7.
+        short day = (short) (local.getDayOfWeek().getValue() - 1);
+        short hour = (short) local.getHour();
+        AvailabilitySlot slot = slots.findByProfessionalIdAndDayOfWeekAndHourSlot(professionalId, day, hour)
+            .orElseGet(() -> new AvailabilitySlot(professionalId, day, hour, "AVAILABLE"));
+        slot.setStatus("BOOKED");
+        slots.save(slot);
     }
 }

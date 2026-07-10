@@ -70,6 +70,13 @@ public class BookingService {
         if (pro.getRole() != Role.PROFESSIONAL) {
             throw ApiException.badRequest("Target user is not a professional");
         }
+        // Unapproved professionals are invisible in search; a direct API call
+        // must not be able to book them either.
+        boolean proVerified = proProfiles.findById(pro.getId())
+            .map(ProfessionalProfile::isVerified).orElse(false);
+        if (!proVerified) {
+            throw ApiException.notFound("Professional");
+        }
 
         SessionRequest req = new SessionRequest();
         req.setDeveloperId(developerId);
@@ -213,6 +220,12 @@ public class BookingService {
             .orElseThrow(() -> ApiException.notFound("Request"));
         if (!req.getProfessionalId().equals(professionalId)) {
             throw ApiException.forbidden("Not your request");
+        }
+        // A professional can only act on requests once an admin approved them.
+        boolean verified = proProfiles.findById(professionalId)
+            .map(ProfessionalProfile::isVerified).orElse(false);
+        if (!verified) {
+            throw ApiException.forbidden("Your profile is pending admin approval");
         }
         return req;
     }

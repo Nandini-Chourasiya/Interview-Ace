@@ -9,6 +9,7 @@ import { ConfirmProvider } from "@/components/ui/Modal";
 import { AuthProvider } from "@/lib/auth";
 import { ErrorBoundary } from "@/lib/ErrorBoundary";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
+import { ProApprovalGate } from "@/components/auth/ProApprovalGate";
 
 const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || "";
 
@@ -39,6 +40,9 @@ const ProfessionalDashboard = lazy(() => import("@/pages/ProfessionalDashboard")
 const Requests           = lazy(() => import("@/pages/Requests").then(m => ({ default: m.Requests })));
 const Schedule           = lazy(() => import("@/pages/Schedule").then(m => ({ default: m.Schedule })));
 const Earnings           = lazy(() => import("@/pages/Earnings").then(m => ({ default: m.Earnings })));
+
+// Protected — admin
+const Admin              = lazy(() => import("@/pages/Admin").then(m => ({ default: m.Admin })));
 
 // Protected — shared
 const LiveRoom           = lazy(() => import("@/pages/LiveRoom").then(m => ({ default: m.LiveRoom })));
@@ -103,10 +107,16 @@ export default function App() {
                 <Route path="/interview/stranger"       element={<P><StrangerMatch /></P>} />
 
                 {/* ── Professional ───────────────────────────────────────── */}
+                {/* Work pages stay locked behind admin approval (ProApprovalGate)
+                    until professional.verified — matching the backend, which
+                    won't let an unapproved pro accept requests anyway. */}
                 <Route path="/dashboard/professional"   element={<P role="PROFESSIONAL"><ProfessionalDashboard /></P>} />
-                <Route path="/requests"                 element={<P role="PROFESSIONAL"><Requests /></P>} />
-                <Route path="/schedule"                 element={<P role="PROFESSIONAL"><Schedule /></P>} />
-                <Route path="/earnings"                 element={<P role="PROFESSIONAL"><Earnings /></P>} />
+                <Route path="/requests"                 element={<P role="PROFESSIONAL"><ProApprovalGate><Requests /></ProApprovalGate></P>} />
+                <Route path="/schedule"                 element={<P role="PROFESSIONAL"><ProApprovalGate><Schedule /></ProApprovalGate></P>} />
+                <Route path="/earnings"                 element={<P role="PROFESSIONAL"><ProApprovalGate><Earnings /></ProApprovalGate></P>} />
+
+                {/* ── Admin ──────────────────────────────────────────────── */}
+                <Route path="/admin"                    element={<P role="ADMIN"><Admin /></P>} />
 
                 {/* ── Shared protected ───────────────────────────────────── */}
                 <Route path="/interview/room/:roomCode" element={<P><LiveRoom /></P>} />
@@ -116,7 +126,7 @@ export default function App() {
                 <Route path="/profile/me"              element={<P><Profile /></P>} />
                 <Route path="/community"               element={<P><Community /></P>} />
                 <Route path="/leaderboard"             element={<P><Leaderboard /></P>} />
-                <Route path="/sessions"               element={<P><Sessions /></P>} />
+                <Route path="/sessions"               element={<P><ProApprovalGate><Sessions /></ProApprovalGate></P>} />
                 <Route path="/settings"               element={<P><Settings /></P>} />
                 <Route path="/gd/rooms"               element={<P><GDRooms /></P>} />
                 <Route path="/gd/room/:roomId"        element={<P><GDRoom /></P>} />

@@ -22,8 +22,10 @@ public enum NotificationCategory {
             case SESSION_STARTING_SOON -> SESSION_REMINDERS;
             case AI_REPORT_READY -> AI_REPORT;
             case COMMUNITY_REPLY -> COMMUNITY_REPLIES;
-            case SYSTEM -> PRODUCT_UPDATES;
-            case SESSION_COMPLETED, PAYMENT_RECEIVED, REVIEW_RECEIVED, MATCH_FOUND -> null;
+            // SYSTEM is transactional (level-ups, badges, admin approval) — it
+            // must always land. Mapping it to PRODUCT_UPDATES (default OFF)
+            // silently swallowed all of those.
+            case SYSTEM, SESSION_COMPLETED, PAYMENT_RECEIVED, REVIEW_RECEIVED, MATCH_FOUND -> null;
         };
     }
 }

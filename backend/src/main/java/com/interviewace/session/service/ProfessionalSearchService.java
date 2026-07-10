@@ -41,10 +41,12 @@ public class ProfessionalSearchService {
                                             Long maxRatePaise,
                                             String query,
                                             Pageable pageable) {
-        // Only active, COMPLETE profiles are listable: a registered professional
-        // who never finished onboarding (no headline / no rate) must not appear.
+        // Only active, COMPLETE, ADMIN-APPROVED profiles are listable: a
+        // registered professional who never finished onboarding (no headline /
+        // no rate) or hasn't been approved by an admin yet (verified = false)
+        // must not appear to developers.
         StringBuilder where = new StringBuilder(
-            " WHERE u.role = :role AND p.available = true "
+            " WHERE u.role = :role AND p.available = true AND p.verified = true "
             + " AND (u.pausedUntil IS NULL OR u.pausedUntil < CURRENT_TIMESTAMP) "
             + " AND p.headline IS NOT NULL AND p.headline <> '' "
             + " AND p.hourlyRatePaise > 0 ");
@@ -107,6 +109,11 @@ public class ProfessionalSearchService {
         }
         ProfessionalProfile p = proProfiles.findById(professionalId)
             .orElseThrow(() -> ApiException.notFound("Professional profile"));
+        // Not yet approved by an admin → invisible, same 404 as non-existent
+        // so pending profiles can't be probed by iterating ids.
+        if (!p.isVerified()) {
+            throw ApiException.notFound("Professional");
+        }
 
         return new ProfessionalDetailDto(
             u.getId(), u.getName(), u.getAvatarUrl(),

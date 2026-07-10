@@ -101,8 +101,10 @@ export function useDashboardData() {
         }));
 
         const gdList = (gdRooms.content || []).map((r) => ({
-          id: `gd${r.id}`,
-          rawId: r.id,
+          // Rooms are addressed by opaque code now — numeric ids are no longer
+          // exposed (they made room URLs enumerable). The code doubles as key.
+          id: r.code,
+          rawId: r.code,
           topic: r.topic,
           category: r.category,
           members: r.members,

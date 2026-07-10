@@ -13,6 +13,11 @@ public class GdRoom {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    // Opaque public identifier — the only room reference exposed to clients.
+    // The numeric id stays internal (PK/FK) so rooms can't be enumerated.
+    @Column(name = "room_code", nullable = false, unique = true, length = 40)
+    private String roomCode;
+
     @Column(nullable = false, length = 300)
     private String topic;
 
@@ -49,6 +54,8 @@ public class GdRoom {
     private Instant createdAt;
 
     public Long getId() { return id; }
+    public String getRoomCode() { return roomCode; }
+    public void setRoomCode(String roomCode) { this.roomCode = roomCode; }
     public String getTopic() { return topic; }
     public void setTopic(String topic) { this.topic = topic; }
     public String getCategory() { return category; }

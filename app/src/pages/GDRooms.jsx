@@ -8,9 +8,11 @@ import { cn } from "@/lib/cn";
 import { api } from "@/lib/api";
 import { toast } from "@/components/ui/Toast";
 
+// Rooms are addressed by their opaque `code` — the backend no longer exposes
+// the sequential numeric id (it made every room URL enumerable).
 const mapRoom = (r) => ({
-  id: r.id,
-  rawId: r.id,
+  id: r.code,
+  rawId: r.code,
   topic: r.topic,
   category: r.category,
   members: r.members,
@@ -206,7 +208,7 @@ export const GDRooms = () => {
         category: newCategory,
       });
       setShowCreate(false);
-      navigate(`/gd/room/${res.id}`);
+      navigate(`/gd/room/${res.code}`);
     } catch (e) {
       toast.error(e.message || "Could not create room");
     } finally {

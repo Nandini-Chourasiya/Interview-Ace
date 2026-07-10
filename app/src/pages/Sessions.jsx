@@ -13,7 +13,13 @@ import { toast } from "@/components/ui/Toast";
 const TABS = ["Upcoming", "Past", "Cancelled"];
 
 const COLORS = ["#d6f33d", "#178a5a", "#b8a3ff", "#ffb59a", "#e9f97a", "#ff8676", "#15163b"];
-const colorFor = (id) => COLORS[(Number(id) || 0) % COLORS.length];
+// Accepts numeric ids and opaque string codes (GD room codes) alike.
+const colorFor = (id) => {
+  const n = Number(id);
+  const key = Number.isFinite(n) ? n
+    : String(id ?? "").split("").reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 0);
+  return COLORS[key % COLORS.length];
+};
 const initialsOf = (n) => {
   if (!n) return "??";
   const p = n.trim().split(/\s+/);
@@ -118,13 +124,13 @@ export const Sessions = () => {
       const endedAt = g.leftAt || g.endedAt;
       return {
         kind: "gd",
-        key: `g${g.roomId}-${g.joinedAt}`,
-        rawId: g.roomId,
+        key: `g${g.roomCode}-${g.joinedAt}`,
+        rawId: g.roomCode,
         type: "GD",
         with: g.topic || "Group discussion",
         initials: "GD",
         avatarUrl: null,
-        color: colorFor(g.roomId),
+        color: colorFor(g.roomCode),
         domain: g.category || "General",
         when,
         date: fmtDate(when),

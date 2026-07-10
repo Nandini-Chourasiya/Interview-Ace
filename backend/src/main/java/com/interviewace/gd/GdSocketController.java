@@ -1,7 +1,6 @@
 package com.interviewace.gd;
 
-import com.interviewace.gd.domain.GdMessage;
-import com.interviewace.gd.dto.GdMessageDto;
+import com.interviewace.gd.domain.GdRoom;
 import com.interviewace.gd.service.GdRoomService;
 import com.interviewace.security.JwtService.AuthenticatedPrincipal;
 import com.interviewace.session.dto.SignalingMessage;
@@ -15,14 +14,18 @@ import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Controller;
 
 /**
- * STOMP endpoints for live GD rooms:
+ * STOMP endpoints for live GD rooms. Rooms are addressed by their public
+ * room_code (never the numeric id — see GdController):
  *
- *   PUB  /app/gd/{roomId}/message      →  /topic/gd/{roomId}/messages
- *   PUB  /app/gd/{roomId}/signal       →  /user/{toUserId}/queue/gd/{roomId}/signal
+ *   PUB  /app/gd/{code}/message      →  /topic/gd/{code}/messages
+ *   PUB  /app/gd/{code}/signal       →  /user/{toUserId}/queue/gd/{code}/signal
  *
- *   SUB  /topic/gd/{roomId}/state      ← presence + room metadata broadcasts
- *   SUB  /topic/gd/{roomId}/messages   ← chat
- *   SUB  /user/queue/gd/{roomId}/signal  ← per-user WebRTC payload relay
+ *   SUB  /topic/gd/{code}/state      ← presence + room metadata broadcasts
+ *   SUB  /topic/gd/{code}/messages   ← chat
+ *   SUB  /user/queue/gd/{code}/signal  ← per-user WebRTC payload relay
+ *
+ * SUBSCRIBE-time authorization for the /topic destinations lives in
+ * WebSocketConfig's channel interceptor (room participants only).
  */
 @Controller
 public class GdSocketController {
@@ -37,8 +40,8 @@ public class GdSocketController {
         this.gd = gd;
     }
 
-    @MessageMapping("/gd/{roomId}/message")
-    public void chat(@DestinationVariable Long roomId,
+    @MessageMapping("/gd/{code}/message")
+    public void chat(@DestinationVariable String code,
                      @Payload ChatPayload payload,
                      Authentication auth) {
         AuthenticatedPrincipal me = principal(auth);
@@ -46,19 +49,16 @@ public class GdSocketController {
         if (payload.body() == null || payload.body().isBlank()) return;
 
         try {
-            GdMessage saved = gd.persistMessage(roomId, me.id(), payload.body().trim());
-            var out = new GdMessageDto(
-                saved.getId(), roomId, me.id(), me.name(),
-                saved.getBody(), saved.getCreatedAt()
-            );
-            broker.convertAndSend("/topic/gd/" + roomId + "/messages", out);
+            // persist + broadcast; participant check happens inside
+            GdRoom room = gd.requireByCode(code);
+            gd.postMessage(me.id(), room, payload.body().trim());
         } catch (Exception e) {
-            log.warn("Failed to broadcast chat to room {}: {}", roomId, e.getMessage());
+            log.warn("Failed to broadcast chat to room {}: {}", code, e.getMessage());
         }
     }
 
-    @MessageMapping("/gd/{roomId}/signal")
-    public void signal(@DestinationVariable Long roomId,
+    @MessageMapping("/gd/{code}/signal")
+    public void signal(@DestinationVariable String code,
                        @Payload SignalingMessage msg,
                        Authentication auth) {
         AuthenticatedPrincipal me = principal(auth);
@@ -66,7 +66,7 @@ public class GdSocketController {
         var fwd = new SignalingMessage(msg.type(), me.id(), msg.toUserId(), msg.payload());
         broker.convertAndSendToUser(
             String.valueOf(msg.toUserId()),
-            "/queue/gd/" + roomId + "/signal",
+            "/queue/gd/" + code + "/signal",
             fwd
         );
     }

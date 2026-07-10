@@ -149,6 +149,9 @@ export const Profile = () => {
       bio: otherUser.bio || "",
       color: colorFor(otherUser.id),
       avatarUrl: otherUser.avatarUrl,
+      linkedinUrl: otherUser.linkedinUrl,
+      githubUrl: otherUser.githubUrl,
+      portfolioUrl: otherUser.portfolioUrl,
     };
   } else {
     p = { id: userId || "?", name: "Not found", initials: "??", headline: "This professional couldn't be loaded.", color: "#888", skills: [], langs: [], bio: "", company: "", experience: 0, rating: 0, reviews: 0, rate: 0, domain: "", responseRate: 0, responseMin: 0, online: false, verified: false };

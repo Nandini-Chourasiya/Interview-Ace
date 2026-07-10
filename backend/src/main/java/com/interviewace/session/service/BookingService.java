@@ -40,6 +40,7 @@ public class BookingService {
     private final ProfessionalProfileRepository proProfiles;
     private final NotificationService notifications;
     private final com.interviewace.common.mail.Mailer mailer;
+    private final com.interviewace.user.service.AvailabilityService availability;
     private final SecureRandom random = new SecureRandom();
 
     public BookingService(SessionRequestRepository requests,
@@ -47,13 +48,15 @@ public class BookingService {
                           UserRepository users,
                           ProfessionalProfileRepository proProfiles,
                           NotificationService notifications,
-                          com.interviewace.common.mail.Mailer mailer) {
+                          com.interviewace.common.mail.Mailer mailer,
+                          com.interviewace.user.service.AvailabilityService availability) {
         this.requests = requests;
         this.sessions = sessions;
         this.users = users;
         this.proProfiles = proProfiles;
         this.notifications = notifications;
         this.mailer = mailer;
+        this.availability = availability;
     }
 
     /* ─── Developer creates request ─── */
@@ -116,6 +119,11 @@ public class BookingService {
         s.setRoomCode(generateRoomCode());
         s.setDurationMin(req.getDurationMin());
         sessions.save(s);
+
+        // Lock the schedule cell this booking landed on — otherwise the
+        // Schedule page never reflects real bookings (always "0 booked")
+        // and the professional could double-book or edit the slot away.
+        availability.markBooked(professionalId, dto.chosenSlot());
 
         User pro = users.findById(professionalId).orElseThrow();
         notifications.notify(

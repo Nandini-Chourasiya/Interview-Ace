@@ -34,10 +34,25 @@ export const AIReport = () => {
   useEffect(() => {
     let cancelled = false;
     setStatus("loading");
-    Promise.all([
-      api.get(`/api/ai/sessions/${sessionId}`).catch(() => null),
-      api.get(`/api/ai/sessions/${sessionId}/report`).catch(() => null),
-    ]).then(([detail, r]) => {
+    (async () => {
+      const [detail, fetched] = await Promise.all([
+        api.get(`/api/ai/sessions/${sessionId}`).catch(() => null),
+        api.get(`/api/ai/sessions/${sessionId}/report`).catch(() => null),
+      ]);
+      let r = fetched;
+      // No stored report but the interview is fully answered → generation
+      // failed on the original /end (e.g. AI provider was briefly down).
+      // /end is idempotent, so re-trigger it; it returns the report directly.
+      if (!r && detail) {
+        const t = detail.transcript || [];
+        const asked = t.filter((m) => m.sender === "AI").length;
+        const answered = t.filter((m) => m.sender === "USER").length;
+        const finished = detail.status === "COMPLETED"
+          || (asked > 0 && asked >= (detail.questionCount || asked) && answered >= asked);
+        if (finished) {
+          r = await api.post(`/api/ai/sessions/${sessionId}/end`).catch(() => null);
+        }
+      }
       if (cancelled) return;
       if (!r) {
         setStatus("missing");
@@ -107,7 +122,7 @@ export const AIReport = () => {
         roadmap: (r.roadmap || []).map((rec, i) => ({ topic: rec, priority: i < 2 ? "HIGH" : "MED", weeks: i + 1 })),
       });
       setStatus("ready");
-    });
+    })();
     return () => { cancelled = true; };
   }, [sessionId, attempt]);
 

@@ -93,12 +93,14 @@ interviewace:
       # walks fallback-models on a 404 so a retirement can never break us again.
       model: ${GEMINI_MODEL:gemini-flash-latest}
       fallback-models: ${GEMINI_FALLBACK_MODELS:gemini-3.5-flash,gemini-2.5-flash,gemini-2.5-flash-lite}
-      max-tokens: ${GEMINI_MAX_TOKENS:1024}
+      # Reports include per-question evaluations, which need real output room —
+      # 1024 tokens truncated the report JSON mid-array on longer interviews.
+      max-tokens: ${GEMINI_MAX_TOKENS:4096}
     anthropic:
       api-key: ${ANTHROPIC_API_KEY:}
       # claude-3-5-sonnet was retired in Oct 2025 and now 404s on every call.
       model: ${ANTHROPIC_MODEL:claude-opus-4-8}
-      max-tokens: ${ANTHROPIC_MAX_TOKENS:1024}
+      max-tokens: ${ANTHROPIC_MAX_TOKENS:4096}
   payments:
     razorpay:
       key-id: ${RAZORPAY_KEY_ID:}

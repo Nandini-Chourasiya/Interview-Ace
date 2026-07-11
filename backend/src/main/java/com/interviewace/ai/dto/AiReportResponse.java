@@ -2,6 +2,7 @@ package com.interviewace.ai.dto;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 public record AiReportResponse(
     Long sessionId,
@@ -15,5 +16,7 @@ public record AiReportResponse(
     List<String> strengths,
     List<String> weaknesses,
     List<String> roadmap,
+    List<QuestionEvalDto> questions,
+    Map<String, Object> metrics,
     Instant generatedAt
 ) {}

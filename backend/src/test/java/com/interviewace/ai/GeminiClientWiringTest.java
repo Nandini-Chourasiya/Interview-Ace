@@ -120,10 +120,10 @@ class GeminiClientWiringTest {
         );
         String system = AiPrompts.reportSystemPrompt();
 
-        String r1 = gemini.complete(system, AiPrompts.buildMessagesForReport(strong, "Backend", "senior"));
+        String r1 = gemini.complete(system, AiPrompts.buildMessagesForReport(strong, "Backend", "senior", "MEDIUM"));
         String firstReqBody = lastRequestBody.get();
 
-        String r2 = gemini.complete(system, AiPrompts.buildMessagesForReport(strong, "Backend", "senior"));
+        String r2 = gemini.complete(system, AiPrompts.buildMessagesForReport(strong, "Backend", "senior", "MEDIUM"));
 
         // Both calls hit Gemini (not mock) and returned distinct stubbed outputs,
         // proving the report path is driven by the (stubbed) model, not a template.

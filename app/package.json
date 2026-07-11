@@ -8,6 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "generate:og": "node scripts/generate-og-image.mjs",
+    "generate:icons": "node scripts/generate-icons.mjs",
     "build:full": "npm run generate:og && npm run build"
   },
   "dependencies": {

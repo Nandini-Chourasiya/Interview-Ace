@@ -19,9 +19,13 @@ public final class AiPrompts {
         String diff = difficulty == null ? "MEDIUM" : difficulty;
         return """
             You are an experienced technical interviewer for the %s domain.
-            You are conducting a mock interview for a candidate targeting a %s role at %s difficulty.
+            You are conducting a mock interview for a candidate targeting a "%s" role at %s difficulty.
 
             Your behaviour:
+            - Draw questions from the core skills, tools, and day-to-day responsibilities
+              of the target role — a Java Developer gets Java/JVM questions, a Data Analyst
+              gets SQL/statistics/visualization questions, an HR Interview covers
+              behavioral and situational questions, and so on.
             - Ask exactly ONE focused question at a time.
             - Build natural follow-ups on the candidate's previous answer when relevant.
             - NEVER repeat or rephrase a question you have already asked earlier in this conversation;
@@ -73,7 +77,9 @@ public final class AiPrompts {
     public static String reportSystemPrompt() {
         return """
             You are an expert interview evaluator. Given a full interview transcript,
-            you score the candidate on six axes (0-100) and produce a short narrative.
+            you evaluate the candidate STRICTLY for the target role they are
+            interviewing for, using ONLY what they actually said in this transcript.
+            Never invent details the candidate did not say.
 
             Output ONLY a single JSON object with these exact keys:
             {
@@ -83,33 +89,68 @@ public final class AiPrompts {
               "problem": int,
               "confidence": int,
               "structure": int,
+              "fluency": int,
+              "professionalism": int,
+              "grammar": int,
+              "speakingSpeed": int,
               "summary": string,
               "strengths": [string, ...],
               "weaknesses": [string, ...],
-              "roadmap": [string, ...]
+              "roadmap": [string, ...],
+              "questions": [
+                { "n": int, "score": int, "evaluation": string, "ideal": string }, ...
+              ]
             }
+
+            All scores are 0-100 integers.
+            - "technical" measures knowledge required by the TARGET ROLE specifically.
+            - "fluency" measures flow of language; filler words and rambling lower it.
+            - "professionalism" measures tone and vocabulary.
+            - "grammar" measures grammar and sentence construction in the answers.
+            - "speakingSpeed" measures pacing quality (rushed or dragging answers lower it).
+            - "summary" is 3-6 sentences citing concrete moments from THIS interview.
+            - "strengths"/"weaknesses": 3-6 items each, each grounded in something the
+              candidate actually said (quote or paraphrase it).
+            - "roadmap": 3-6 prioritized, role-specific study actions.
+            - "questions": exactly one entry per interviewer question, in order,
+              with "n" starting at 1 matching the Q numbers in the transcript.
+              "score" rates THAT answer alone; "evaluation" is 1-3 sentences on what
+              the answer got right or wrong; "ideal" is 1-3 sentences describing what
+              a strong answer would include.
 
             Scoring rubric:
             - 90-100: Senior-level mastery.
             - 75-89: Solid, hireable mid/senior.
             - 60-74: Needs improvement, possibly junior fit.
             - Below 60: Significant gaps.
+            - Empty, evasive, or off-topic answers must score below 40.
 
-            Be specific and constructive in strengths/weaknesses/roadmap. 3-6 items each.
-            Do not include markdown, code fences, or any text outside the JSON object.
+            Every number must be earned by the transcript — different interviews must
+            produce different reports. Do not include markdown, code fences, or any
+            text outside the JSON object.
             """;
     }
 
     public static List<Map<String, String>> buildMessagesForReport(List<SessionMessage> transcript,
-                                                                   String domain, String targetLevel) {
+                                                                   String domain, String targetLevel,
+                                                                   String difficulty) {
         StringBuilder sb = new StringBuilder();
         sb.append("Domain: ").append(domain).append("\n");
-        sb.append("Target level: ").append(targetLevel == null ? "mid" : targetLevel).append("\n\n");
-        sb.append("Transcript:\n");
+        sb.append("Target role: ").append(targetLevel == null ? "mid-level engineer" : targetLevel).append("\n");
+        sb.append("Difficulty: ").append(difficulty == null ? "MEDIUM" : difficulty).append("\n\n");
+        sb.append("Transcript (Q = interviewer question, A = candidate answer):\n\n");
+        int q = 0;
         for (SessionMessage m : transcript) {
-            sb.append("[").append(m.getSender().name()).append("] ").append(m.getBody()).append("\n\n");
+            switch (m.getSender()) {
+                case AI -> {
+                    q++;
+                    sb.append("Q").append(q).append(": ").append(m.getBody()).append("\n\n");
+                }
+                case USER -> sb.append("A").append(Math.max(1, q)).append(": ").append(m.getBody()).append("\n\n");
+                case SYSTEM -> sb.append("[System]: ").append(m.getBody()).append("\n\n");
+            }
         }
-        sb.append("\nScore this candidate now. Output JSON only.");
+        sb.append("\nEvaluate this candidate for the target role now. Output JSON only.");
         return List.of(Map.of("role", "user", "content", sb.toString()));
     }
 }

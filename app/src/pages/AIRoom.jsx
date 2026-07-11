@@ -9,35 +9,85 @@ import { useConfirm } from "@/components/ui/Modal";
 import { toast } from "@/components/ui/Toast";
 import { api } from "@/lib/api";
 
-// ─── Code editor languages + starter snippets ────────────────────────────────
-const LANGUAGES = [
-  { id: "javascript", label: "JavaScript" },
-  { id: "typescript", label: "TypeScript" },
-  { id: "python", label: "Python" },
-  { id: "java", label: "Java" },
-  { id: "cpp", label: "C++" },
-  { id: "go", label: "Go" },
-  { id: "rust", label: "Rust" },
-  { id: "csharp", label: "C#" },
-  { id: "ruby", label: "Ruby" },
-  { id: "kotlin", label: "Kotlin" },
-  { id: "swift", label: "Swift" },
-  { id: "sql", label: "SQL" },
-];
+// ─── Notepad-style code editor ────────────────────────────────────────────────
+// A plain writing surface for code during the interview — line numbers, tab
+// indentation, auto-resize. Deliberately NOT a compiler or terminal: code is
+// written here and pasted into the chat for the AI to evaluate.
+const CodeNotepad = ({ value, onChange }) => {
+  const taRef = useRef(null);
 
-const STARTERS = {
-  javascript: "// Solve here\nfunction solution() {\n  \n}\n",
-  typescript: "// Solve here\nfunction solution(): void {\n  \n}\n",
-  python: "# Solve here\ndef solution():\n    pass\n",
-  java: "class Solution {\n    public void solve() {\n        \n    }\n}\n",
-  cpp: "#include <bits/stdc++.h>\nusing namespace std;\n\nint main() {\n    \n    return 0;\n}\n",
-  go: "package main\n\nfunc solution() {\n    \n}\n",
-  rust: "fn solution() {\n    \n}\n",
-  csharp: "public class Solution {\n    public void Solve() {\n        \n    }\n}\n",
-  ruby: "# Solve here\ndef solution\n  \nend\n",
-  kotlin: "fun solution() {\n    \n}\n",
-  swift: "func solution() {\n    \n}\n",
-  sql: "-- Write your query\nSELECT * FROM table_name;\n",
+  // Auto-resize: the textarea grows with its content so the outer container
+  // owns scrolling and the line-number gutter stays perfectly in sync.
+  useEffect(() => {
+    const ta = taRef.current;
+    if (!ta) return;
+    ta.style.height = "auto";
+    ta.style.height = `${ta.scrollHeight}px`;
+  }, [value]);
+
+  const handleKeyDown = (e) => {
+    const ta = e.target;
+    const { selectionStart: start, selectionEnd: end } = ta;
+
+    // Tab / Shift+Tab → indent / outdent (2 spaces)
+    if (e.key === "Tab") {
+      e.preventDefault();
+      if (e.shiftKey) {
+        const lineStart = value.lastIndexOf("\n", start - 1) + 1;
+        const line = value.slice(lineStart);
+        const removed = line.startsWith("  ") ? 2 : line.startsWith(" ") ? 1 : 0;
+        if (removed > 0) {
+          onChange(value.slice(0, lineStart) + value.slice(lineStart + removed));
+          requestAnimationFrame(() => ta.setSelectionRange(Math.max(lineStart, start - removed), Math.max(lineStart, end - removed)));
+        }
+      } else {
+        onChange(value.slice(0, start) + "  " + value.slice(end));
+        requestAnimationFrame(() => ta.setSelectionRange(start + 2, start + 2));
+      }
+      return;
+    }
+
+    // Enter → keep the current line's indentation
+    if (e.key === "Enter") {
+      e.preventDefault();
+      const lineStart = value.lastIndexOf("\n", start - 1) + 1;
+      const indent = (value.slice(lineStart, start).match(/^[ \t]*/) || [""])[0];
+      const insert = "\n" + indent;
+      onChange(value.slice(0, start) + insert + value.slice(end));
+      requestAnimationFrame(() => ta.setSelectionRange(start + insert.length, start + insert.length));
+    }
+  };
+
+  const lines = value.split("\n").length;
+
+  return (
+    <div className="flex-1 overflow-auto rounded-xl border border-line bg-white">
+      <div className="flex min-h-full">
+        {/* Line numbers */}
+        <div
+          aria-hidden="true"
+          className="shrink-0 select-none border-r border-[#eceae4] bg-[#fafaf7] px-2.5 py-3 text-right font-mono text-[13px] leading-[1.6] text-[#b3b1aa]"
+        >
+          {Array.from({ length: Math.max(lines, 1) }, (_, i) => (
+            <div key={i}>{i + 1}</div>
+          ))}
+        </div>
+        {/* Writing surface */}
+        <textarea
+          ref={taRef}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={handleKeyDown}
+          spellCheck={false}
+          autoCapitalize="off"
+          autoCorrect="off"
+          wrap="off"
+          placeholder="Write your code here…"
+          className="min-h-full flex-1 resize-none overflow-hidden whitespace-pre bg-white px-3 py-3 font-mono text-[13px] leading-[1.6] text-[#1a1a1a] placeholder:text-[#b3b1aa] focus:outline-none"
+        />
+      </div>
+    </div>
+  );
 };
 
 // ─── Emotion helpers ──────────────────────────────────────────────────────────
@@ -117,8 +167,7 @@ export const AIRoom = () => {
   const [elapsed, setElapsed]         = useState(0);
   const [panel, setPanel]             = useState("notes");
   const [notes, setNotes]             = useState("");
-  const [language, setLanguage]       = useState("javascript");
-  const [code, setCode]               = useState(STARTERS.javascript);
+  const [code, setCode]               = useState("");
   const [tabSwitches, setTabSwitches] = useState(0);
   const [showCheatBanner, setShowCheatBanner] = useState(false);
   const [activeMode, setActiveMode]   = useState(mode === "both" ? "text" : mode);
@@ -676,38 +725,21 @@ export const AIRoom = () => {
             )}
             {panel === "code" && (
               <div className="flex h-full flex-col">
-                <div className="mb-2 flex items-center gap-2">
-                  <select
-                    value={language}
-                    onChange={(e) => {
-                      const lang = e.target.value;
-                      setLanguage(lang);
-                      // Swap to the language's starter only if the editor is still untouched
-                      setCode((cur) => {
-                        const isStarter = Object.values(STARTERS).includes(cur.trim() + "\n") || Object.values(STARTERS).includes(cur);
-                        return isStarter ? STARTERS[lang] : cur;
-                      });
-                    }}
-                    className="pill border border-line bg-bg px-3 py-1.5 text-[12px] text-ink focus:outline-none focus:border-line-strong"
-                  >
-                    {LANGUAGES.map((l) => (
-                      <option key={l.id} value={l.id}>{l.label}</option>
-                    ))}
-                  </select>
+                <div className="mb-2 flex items-center justify-between">
+                  <span className="eyebrow text-ink-4">{code.split("\n").length} lines · {code.length} chars</span>
                   <button
-                    onClick={() => { setCode(STARTERS[language]); }}
-                    className="eyebrow text-ink-3 hover:text-ink transition-colors"
-                    title="Reset to starter template"
+                    onClick={async () => {
+                      try { await navigator.clipboard.writeText(code); toast.success("Code copied."); }
+                      catch { toast.error("Couldn't copy — select and copy manually."); }
+                    }}
+                    disabled={!code}
+                    className="eyebrow text-ink-3 hover:text-ink transition-colors disabled:opacity-40"
+                    title="Copy everything to the clipboard"
                   >
-                    Reset
+                    Copy
                   </button>
                 </div>
-                <textarea
-                  value={code}
-                  onChange={(e) => setCode(e.target.value)}
-                  spellCheck={false}
-                  className="flex-1 resize-none rounded-xl border border-line bg-[#0a0a0a] p-3 font-mono text-[12.5px] leading-[1.6] text-[#fafaf7] focus:outline-none"
-                />
+                <CodeNotepad value={code} onChange={setCode} />
                 <p className="mt-2 eyebrow text-ink-4">Scratchpad — paste your code into the chat to have the AI evaluate it.</p>
               </div>
             )}

@@ -4,8 +4,7 @@ import { toast } from "@/components/ui/Toast";
 import { AppShell } from "@/components/layout/AppShell";
 import { Button } from "@/components/ui/Button";
 import { MetaTag } from "@/components/ui/MetaTag";
-import { Input, Textarea } from "@/components/ui/Input";
-import { ChipSingle, ChipMultiSelect } from "@/components/ui/ChipSelect";
+import { ChipSingle } from "@/components/ui/ChipSelect";
 import { cn } from "@/lib/cn";
 import { api } from "@/lib/api";
 
@@ -21,7 +20,30 @@ const DOMAINS = [
 const COMPANY_LEVELS = ["Startup", "Mid-sized", "Tier-2 (Razorpay, Swiggy)", "Tier-1 (Stripe, Linear)", "FAANG"];
 const DIFFICULTIES = ["Easy", "Medium", "Hard", "Brutal"];
 const DURATIONS = ["15 min", "30 min", "45 min", "60 min"];
-const FOCUS_AREAS = ["DSA", "System Design", "HR", "Behavioral", "Coding", "Communication"];
+const TARGET_ROLES = [
+  "Software Engineer",
+  "Java Developer",
+  "Spring Boot Developer",
+  "Full Stack Developer",
+  "Frontend Developer",
+  "Backend Developer",
+  "React Developer",
+  "Python Developer",
+  "Data Analyst",
+  "Data Scientist",
+  "Machine Learning Engineer",
+  "DevOps Engineer",
+  "Cloud Engineer",
+  "Cyber Security Analyst",
+  "UI/UX Designer",
+  "Product Manager",
+  "Business Analyst",
+  "HR Interview",
+  "System Design Interview",
+  "Database Developer",
+  "Android Developer",
+  "iOS Developer",
+];
 const MODES = [
   { id: "text", title: "Text", desc: "Type your answers. Best for thinking time and code-heavy interviews.", icon: "T" },
   { id: "voice", title: "Voice", desc: "Speak naturally. AI transcribes and responds. Closest to real interviews.", icon: "♪" },
@@ -31,7 +53,7 @@ const MODES = [
 export const AISetup = () => {
   const nav = useNavigate();
   const [step, setStep] = useState(0);
-  const [config, setConfig] = useState({ domain: null, role: "", level: null, difficulty: "Medium", duration: "45 min", focus: [], mode: "text", camera: false, useResume: true });
+  const [config, setConfig] = useState({ domain: null, role: "", level: null, difficulty: "Medium", duration: "45 min", mode: "text", camera: false, useResume: true });
 
   const update = (patch) => setConfig((c) => ({ ...c, ...patch }));
 
@@ -113,11 +135,32 @@ export const AISetup = () => {
               <p className="mt-3 text-[15px] text-ink-2">The AI tunes its expectations to the role and company level.</p>
             </div>
 
-            <Input label="Target role" placeholder="e.g. Senior Software Engineer · Stripe" value={config.role} onChange={(e) => update({ role: e.target.value })} />
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="target-role" className="eyebrow text-ink-3">Target role</label>
+              <div className="relative">
+                <select
+                  id="target-role"
+                  value={config.role}
+                  onChange={(e) => update({ role: e.target.value })}
+                  className={cn(
+                    "w-full appearance-none rounded-xl border border-line bg-bg-elevated px-3.5 py-3 pr-10 text-[14px] focus:outline-none focus:border-ink-3 transition-colors cursor-pointer",
+                    config.role ? "text-ink" : "text-ink-4"
+                  )}
+                >
+                  <option value="" disabled>Select your target role…</option>
+                  {TARGET_ROLES.map((r) => (
+                    <option key={r} value={r}>{r}</option>
+                  ))}
+                </select>
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-ink-3">
+                  <path d="M3 6l5 5 5-5" />
+                </svg>
+              </div>
+              <p className="text-[12px] leading-[1.4] text-ink-3">Questions and your report are tailored to this role.</p>
+            </div>
             <ChipSingle label="Company level" options={COMPANY_LEVELS} value={config.level} onChange={(v) => update({ level: v })} />
             <ChipSingle label="Difficulty" options={DIFFICULTIES} value={config.difficulty} onChange={(v) => update({ difficulty: v })} />
             <ChipSingle label="Duration" options={DURATIONS} value={config.duration} onChange={(v) => update({ duration: v })} />
-            <ChipMultiSelect label="Focus areas" options={FOCUS_AREAS} value={config.focus} onChange={(v) => update({ focus: v })} />
 
             <label className="flex items-center gap-3 mt-2 cursor-pointer">
               <input type="checkbox" checked={config.useResume} onChange={(e) => update({ useResume: e.target.checked })} className="h-4 w-4 accent-[var(--ink)]" />

@@ -197,7 +197,7 @@ public class AiInterviewerService {
             if (props.useRealAi()) {
                 log.error("AI providers configured but all failed — falling back to MOCK question (session {}, q{})", s.getId(), qNum);
             }
-            return mockProvider.nextQuestion(s.getDomain(), qNum, transcript);
+            return mockProvider.nextQuestion(s.getDomain(), s.getTargetLevel(), qNum, transcript);
         }
         log.error("No AI provider available for question generation (session {}, q{})", s.getId(), qNum);
         throw ApiException.serviceUnavailable("The AI interviewer is temporarily unavailable. Please try again in a few minutes.");

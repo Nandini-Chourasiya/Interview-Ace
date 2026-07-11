@@ -43,7 +43,8 @@ public class AiProperties {
 
     public static class Anthropic {
         private String apiKey = "";
-        private String model = "claude-3-5-sonnet-latest";
+        // claude-3-5-sonnet was retired in Oct 2025 and now 404s.
+        private String model = "claude-opus-4-8";
         private int maxTokens = 1024;
         private String baseUrl = "https://api.anthropic.com";
 
@@ -59,7 +60,13 @@ public class AiProperties {
 
     public static class Gemini {
         private String apiKey = "";
-        private String model = "gemini-2.0-flash";
+        private String model = "gemini-flash-latest";
+        /**
+         * Comma-separated models tried in order when the configured model
+         * answers 404 (Google retires Gemini models on a rolling schedule;
+         * a retired model must degrade to the next one, not kill the module).
+         */
+        private String fallbackModels = "gemini-3.5-flash,gemini-2.5-flash,gemini-2.5-flash-lite";
         private int maxTokens = 1024;
         private String baseUrl = "https://generativelanguage.googleapis.com";
 
@@ -67,9 +74,23 @@ public class AiProperties {
         public void setApiKey(String apiKey) { this.apiKey = apiKey; }
         public String getModel() { return model; }
         public void setModel(String model) { this.model = model; }
+        public String getFallbackModels() { return fallbackModels; }
+        public void setFallbackModels(String fallbackModels) { this.fallbackModels = fallbackModels; }
         public int getMaxTokens() { return maxTokens; }
         public void setMaxTokens(int maxTokens) { this.maxTokens = maxTokens; }
         public String getBaseUrl() { return baseUrl; }
         public void setBaseUrl(String baseUrl) { this.baseUrl = baseUrl; }
+
+        /** Configured model first, then fallbacks, deduplicated, order kept. */
+        public java.util.List<String> candidateModels() {
+            var out = new java.util.LinkedHashSet<String>();
+            if (model != null && !model.isBlank()) out.add(model.trim());
+            if (fallbackModels != null) {
+                for (String m : fallbackModels.split(",")) {
+                    if (!m.isBlank()) out.add(m.trim());
+                }
+            }
+            return java.util.List.copyOf(out);
+        }
     }
 }

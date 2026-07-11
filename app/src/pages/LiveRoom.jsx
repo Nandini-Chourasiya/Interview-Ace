@@ -6,9 +6,9 @@ import { toast } from "@/components/ui/Toast";
 import { api } from "@/lib/api";
 import { subscribe, publish, connectStomp } from "@/lib/stomp";
 import { useAuth } from "@/lib/auth";
-import { PeerMesh, getLocalMedia } from "@/lib/webrtc";
+import { PeerMesh, getLocalMedia, getIceServers } from "@/lib/webrtc";
 
-const TABS = ["chat", "notes", "history"];
+const TABS = ["chat", "notes"];
 const LANGS = ["JavaScript", "Python", "Java", "Go", "C++", "TypeScript"];
 
 const initialsOf = (n) => {
@@ -47,6 +47,20 @@ export const LiveRoom = () => {
   const [chat, setChat] = useState([]);
   const [msg, setMsg] = useState("");
   const [session, setSession] = useState(null);
+  // Notes survive tab switches AND accidental reloads: the textarea used to be
+  // uncontrolled, so switching to Code/Chat unmounted it and erased everything.
+  // Keyed per session; cleared only when the session actually ends.
+  const notesKey = `ia.notes.${sessionId || roomCode}`;
+  const [notes, setNotes] = useState(() => {
+    try { return sessionStorage.getItem(notesKey) || ""; } catch { return ""; }
+  });
+  const updateNotes = (value) => {
+    setNotes(value);
+    try { sessionStorage.setItem(notesKey, value); } catch { /* storage full/blocked */ }
+  };
+  const clearNotes = () => {
+    try { sessionStorage.removeItem(notesKey); } catch {}
+  };
   const [localStream, setLocalStream] = useState(null);
   const [remoteStream, setRemoteStream] = useState(null);
   const [connError, setConnError] = useState(null);
@@ -138,10 +152,16 @@ export const LiveRoom = () => {
 
         counterpartIdRef.current = counterpartId;
 
+        // Resolve ICE servers (may fetch TURN credentials) BEFORE the mesh
+        // exists — without a live relay, strict-NAT pairs never pass media.
+        const iceServers = await getIceServers();
+        if (cancelled) return;
+
         // Exposed for live debugging/support (read-only inspection).
         window.__mesh = meshRef.current = new PeerMesh({
           selfId: user?.id,
           localStream: localStreamRef.current,
+          iceServers,
           sendSignal: async (toUserId, type, payload) =>
             publish(`/app/sessions/${sessionId}/signal`, { type, toUserId, payload }),
           onRemoteStream: (peerId, stream) => setRemoteStream(stream),
@@ -477,6 +497,7 @@ export const LiveRoom = () => {
     setRemoteStream(null);
     setPeerConnected(false);
     completeIfStranger();
+    clearNotes(); // session is over — notes only live for the session
     setTimeout(() => nav("/sessions", { replace: true }), 1200);
   };
 
@@ -539,8 +560,65 @@ export const LiveRoom = () => {
     if (!ok) return;
     sendBye(); // end the call for the other participant too
     completeIfStranger();
+    clearNotes(); // leaving the session entirely — clear session notes
     toast.info("You left the room.");
     nav(-1);
+  };
+
+  // ── Notes → PDF export ──────────────────────────────────────────────────────
+  // jsPDF is imported on demand so it never weighs down the initial bundle.
+  const downloadNotesPdf = async () => {
+    const text = notes.trim();
+    if (!text) { toast.info("Nothing to download yet — write some notes first."); return; }
+    try {
+      const { jsPDF } = await import("jspdf");
+      const doc = new jsPDF({ unit: "pt", format: "a4" });
+      const pageW = doc.internal.pageSize.getWidth();
+      const pageH = doc.internal.pageSize.getHeight();
+      const margin = 48;
+      const usableW = pageW - margin * 2;
+
+      const now = new Date();
+      const dateStr = now.toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
+      const timeStr = now.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+
+      // Header
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(16);
+      doc.text("InterviewAce — Session Notes", margin, margin);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(10);
+      doc.setTextColor(110);
+      const metaLines = [
+        `Date: ${dateStr}   Time: ${timeStr}`,
+        `Session: ${sessionId || roomCode || "—"}${counterpart?.name && counterpart.name !== "Connecting…" ? `   With: ${counterpart.name}` : ""}`,
+      ];
+      metaLines.forEach((l, i) => doc.text(l, margin, margin + 20 + i * 14));
+      doc.setDrawColor(200);
+      doc.line(margin, margin + 52, pageW - margin, margin + 52);
+
+      // Body — splitTextToSize preserves explicit line breaks and wraps long
+      // lines; page-break manually when the cursor passes the bottom margin.
+      doc.setTextColor(20);
+      doc.setFontSize(11);
+      const lineHeight = 16;
+      let y = margin + 74;
+      const paragraphs = text.split("\n");
+      for (const para of paragraphs) {
+        const wrapped = para === "" ? [""] : doc.splitTextToSize(para, usableW);
+        for (const line of wrapped) {
+          if (y > pageH - margin) { doc.addPage(); y = margin; }
+          if (line !== "") doc.text(line, margin, y);
+          y += lineHeight;
+        }
+      }
+
+      const stamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+      doc.save(`interview-notes-${sessionId || "session"}-${stamp}.pdf`);
+      toast.success("Notes downloaded as PDF.");
+    } catch (e) {
+      toast.error(`Couldn't create the PDF: ${e.message || "unknown error"}`);
+    }
   };
 
   return (
@@ -722,12 +800,21 @@ export const LiveRoom = () => {
               )}
               {tab === "notes" && (
                 <div className="flex h-full flex-col">
-                  <textarea placeholder="Private notes. Only you see this." className="flex-1 resize-none bg-transparent p-4 text-[13px] leading-[1.6] text-white placeholder:text-white/30 focus:outline-none" />
-                </div>
-              )}
-              {tab === "history" && (
-                <div className="flex-1 overflow-y-auto p-4 text-[12.5px] text-white/60">
-                  <p>Session history will appear here after the interview ends.</p>
+                  <textarea
+                    value={notes}
+                    onChange={(e) => updateNotes(e.target.value)}
+                    placeholder="Private notes. Only you see this."
+                    className="flex-1 resize-none bg-transparent p-4 text-[13px] leading-[1.6] text-white placeholder:text-white/30 focus:outline-none"
+                  />
+                  <div className="border-t border-white/10 p-3">
+                    <button
+                      onClick={downloadNotesPdf}
+                      disabled={!notes.trim()}
+                      className="pill w-full bg-white px-3 py-2 text-[11px] font-mono uppercase tracking-wider text-black transition-opacity hover:opacity-90 disabled:opacity-30"
+                    >
+                      ↓ Download PDF
+                    </button>
+                  </div>
                 </div>
               )}
             </div>

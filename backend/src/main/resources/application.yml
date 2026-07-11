@@ -85,14 +85,20 @@ interviewace:
     acquire-wait-ms: ${AI_ACQUIRE_WAIT_MS:2000}
     gemini:
       api-key: ${GEMINI_API_KEY:}
-      # gemini-1.5-flash is retired on the public API and 404s (→ silent mock
-      # fallback). Default to a current GA model; override with GEMINI_MODEL.
-      model: ${GEMINI_MODEL:gemini-2.0-flash}
+      # Google retires Gemini models on a rolling schedule (1.5-flash retired
+      # 2025, 2.0-flash retired June 2026, 2.5-flash scheduled Oct 2026) and a
+      # retired model 404s on every call — which took the whole AI Interview
+      # module down in production. Default to the self-updating alias that
+      # always tracks the latest stable Flash model; GeminiClient additionally
+      # walks fallback-models on a 404 so a retirement can never break us again.
+      model: ${GEMINI_MODEL:gemini-flash-latest}
+      fallback-models: ${GEMINI_FALLBACK_MODELS:gemini-3.5-flash,gemini-2.5-flash,gemini-2.5-flash-lite}
       max-tokens: ${GEMINI_MAX_TOKENS:1024}
     anthropic:
       api-key: ${ANTHROPIC_API_KEY:}
-      model: claude-3-5-sonnet-latest
-      max-tokens: 1024
+      # claude-3-5-sonnet was retired in Oct 2025 and now 404s on every call.
+      model: ${ANTHROPIC_MODEL:claude-opus-4-8}
+      max-tokens: ${ANTHROPIC_MAX_TOKENS:1024}
   payments:
     razorpay:
       key-id: ${RAZORPAY_KEY_ID:}

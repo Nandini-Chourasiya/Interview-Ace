@@ -23,9 +23,12 @@ import java.util.Map;
 public class AiHealthController {
 
     private final AiProperties props;
+    private final com.interviewace.ai.service.GeminiClient gemini;
 
-    public AiHealthController(AiProperties props) {
+    public AiHealthController(AiProperties props,
+                              com.interviewace.ai.service.GeminiClient gemini) {
         this.props = props;
+        this.gemini = gemini;
     }
 
     @GetMapping
@@ -40,6 +43,10 @@ public class AiHealthController {
         body.put("geminiConfigured", props.useRealGemini());
         body.put("anthropicConfigured", props.useRealAnthropic());
         body.put("geminiModel", props.getGemini().getModel());
+        // The model actually answering after 404-fallback (null until the
+        // first successful call) — lets us see a silent model retirement.
+        body.put("geminiResolvedModel", gemini.getResolvedModel());
+        body.put("geminiFallbackModels", props.getGemini().getFallbackModels());
         return body;
     }
 }

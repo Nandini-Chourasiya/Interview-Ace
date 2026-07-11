@@ -34,6 +34,14 @@ public class GeminiClient {
     private final WebClient webClient;
     private final ObjectMapper mapper = new ObjectMapper();
 
+    /**
+     * The model that most recently answered successfully. Google retires
+     * Gemini models on a rolling schedule and a retired model 404s on every
+     * call — remembering the survivor means we pay the fallback probing cost
+     * once per process, not once per request.
+     */
+    private volatile String resolvedModel = null;
+
     public GeminiClient(AiProperties props) {
         this.props = props;
         this.webClient = WebClient.builder()
@@ -41,6 +49,9 @@ public class GeminiClient {
             .defaultHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
             .build();
     }
+
+    /** The model actually serving traffic (after any 404 fallback), or null before the first call. */
+    public String getResolvedModel() { return resolvedModel; }
 
     /**
      * Translate Anthropic-style messages ({role: "user"|"assistant", content}) into Gemini's
@@ -79,17 +90,7 @@ public class GeminiClient {
             ));
 
             String json = mapper.writeValueAsString(body);
-
-            String response = webClient.post()
-                .uri(uriBuilder -> uriBuilder
-                    .path("/v1beta/models/{model}:generateContent")
-                    .queryParam("key", props.getGemini().getApiKey())
-                    .build(props.getGemini().getModel()))
-                .bodyValue(json)
-                .retrieve()
-                .bodyToMono(String.class)
-                .timeout(Duration.ofSeconds(45))
-                .block();
+            String response = callWithModelFallback(json);
 
             JsonNode root = mapper.readTree(response);
             JsonNode candidates = root.path("candidates");
@@ -120,5 +121,54 @@ public class GeminiClient {
             throw new ApiException(org.springframework.http.HttpStatus.BAD_GATEWAY,
                 "Failed to reach Gemini: " + e.getMessage());
         }
+    }
+
+    /**
+     * POST the request against the resolved model, or walk the configured
+     * candidate list until one answers. Only a 404 (model retired/unknown)
+     * advances to the next candidate — auth, quota and server errors abort
+     * immediately, because they would fail identically on every model.
+     */
+    private String callWithModelFallback(String json) {
+        var candidates = new java.util.ArrayList<String>();
+        String remembered = resolvedModel;
+        if (remembered != null) candidates.add(remembered);
+        for (String m : props.getGemini().candidateModels()) {
+            if (!candidates.contains(m)) candidates.add(m);
+        }
+
+        WebClientResponseException lastNotFound = null;
+        for (String model : candidates) {
+            try {
+                String response = webClient.post()
+                    .uri(uriBuilder -> uriBuilder
+                        .path("/v1beta/models/{model}:generateContent")
+                        .queryParam("key", props.getGemini().getApiKey())
+                        .build(model))
+                    .bodyValue(json)
+                    .retrieve()
+                    .bodyToMono(String.class)
+                    .timeout(Duration.ofSeconds(45))
+                    .block();
+                if (!model.equals(resolvedModel)) {
+                    if (!model.equals(props.getGemini().getModel())) {
+                        log.warn("Gemini model '{}' unavailable — now serving with fallback model '{}'",
+                            props.getGemini().getModel(), model);
+                    }
+                    resolvedModel = model;
+                }
+                return response;
+            } catch (WebClientResponseException e) {
+                if (e.getStatusCode().value() == 404) {
+                    log.warn("Gemini model '{}' returned 404 (retired or unknown) — trying next candidate", model);
+                    lastNotFound = e;
+                    if (model.equals(resolvedModel)) resolvedModel = null; // stale memory
+                    continue;
+                }
+                throw e;
+            }
+        }
+        throw lastNotFound != null ? lastNotFound
+            : new IllegalStateException("No Gemini candidate models configured");
     }
 }

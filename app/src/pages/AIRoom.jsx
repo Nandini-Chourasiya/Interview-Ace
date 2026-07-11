@@ -376,14 +376,10 @@ export const AIRoom = () => {
   }, [recording, startRecording, stopAndSubmit]);
 
   // ── End session ───────────────────────────────────────────────────────────
-  const end = async () => {
-    const ok = await confirmDialog({
-      title: "End the interview?",
-      body: "You'll get a full report in about 30 seconds.",
-      confirmText: "End session",
-      danger: true,
-    });
-    if (!ok) return;
+  const endingRef = useRef(false); // guard: manual End + duration auto-end can't both fire
+  const finishSession = useCallback(async () => {
+    if (endingRef.current) return;
+    endingRef.current = true;
     // Stop any active recording before leaving
     if (isRecordingRef.current) {
       isRecordingRef.current = false;
@@ -398,7 +394,33 @@ export const AIRoom = () => {
       console.warn("End call failed (report may still exist)", e);
     }
     nav(`/interview/ai/report/${sessionId}`);
+  }, [sessionId, nav]);
+
+  const end = async () => {
+    const ok = await confirmDialog({
+      title: "End the interview?",
+      body: "You'll get a full report in about 30 seconds.",
+      confirmText: "End session",
+      danger: true,
+    });
+    if (!ok) return;
+    await finishSession();
   };
+
+  // ── Duration enforcement ─────────────────────────────────────────────────
+  // The setup screen picks 15/30/45/60 min but nothing ended the session when
+  // time ran out — the timer just counted forever. Warn near the end, then
+  // auto-finish so the user always gets their report.
+  const durationSec = (parseInt(config.duration) || 45) * 60;
+  useEffect(() => {
+    if (elapsed === durationSec - 120) {
+      toast.info("2 minutes left — the interview will wrap up automatically.");
+    }
+    if (elapsed >= durationSec) {
+      toast.info("Time's up! Generating your report…");
+      finishSession();
+    }
+  }, [elapsed, durationSec, finishSession]);
 
   const fmtTime = (s) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
   const emotionInfo = faceEmotion ? (EMOTION_LABELS[faceEmotion.expression] || EMOTION_LABELS.neutral) : null;

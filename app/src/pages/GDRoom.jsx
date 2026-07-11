@@ -6,7 +6,7 @@ import { subscribe, publish, connectStomp } from "@/lib/stomp";
 import { useAuth } from "@/lib/auth";
 import { useConfirm } from "@/components/ui/Modal";
 import { toast } from "@/components/ui/Toast";
-import { PeerMesh, getLocalMedia } from "@/lib/webrtc";
+import { PeerMesh, getLocalMedia, getIceServers } from "@/lib/webrtc";
 
 // Module-scoped pending-leave timers keyed by roomId. React StrictMode (dev)
 // double-invokes effects: join → cleanup(leave) → join. We DEFER the leave so the
@@ -221,6 +221,10 @@ export const GDRoom = () => {
       try {
         // Try to get camera + mic up front, but don't block joining if denied —
         // the user can enable them later via the Camera / Mic buttons.
+        // Track what we actually got so the server (whose participant row
+        // defaults to mic+cam ON) can be corrected — otherwise everyone else
+        // renders a black "camera on" tile for a user who has no camera.
+        let gotVideo = false, gotAudio = false;
         try {
           const stream = await getLocalMedia({ video: true, audio: true });
           if (cancelled) { stream.getTracks().forEach((t) => t.stop()); return; }
@@ -228,6 +232,7 @@ export const GDRoom = () => {
           setLocalStream(stream);
           setCamOn(true);
           setMicOn(true);
+          gotVideo = true; gotAudio = true;
         } catch (e) {
           try {
             const audioOnlyStream = await getLocalMedia({ video: false, audio: true });
@@ -236,6 +241,7 @@ export const GDRoom = () => {
               setLocalStream(audioOnlyStream);
               setMicOn(true);
               setCamOn(false);
+              gotAudio = true;
             } else {
               audioOnlyStream.getTracks().forEach((t) => t.stop());
             }
@@ -247,13 +253,20 @@ export const GDRoom = () => {
             }
           }
         }
+        // Reconcile the server's optimistic mic/cam=ON defaults with reality.
+        if (!gotVideo) api.put(`/api/gd/rooms/${roomId}/cam`, { on: false }).catch(() => {});
+        if (!gotAudio) api.put(`/api/gd/rooms/${roomId}/mic`, { on: false }).catch(() => {});
 
+        // Resolve ICE servers (may fetch TURN credentials) BEFORE creating the
+        // mesh — connections made without a relay can't traverse strict NATs.
+        const iceServers = await getIceServers();
         await connectStomp();
         if (cancelled) return;
 
         meshRef.current = new PeerMesh({
           selfId: user?.id,
           localStream: localStreamRef.current,
+          iceServers,
           sendSignal: async (toUserId, type, payload) =>
             publish(`/app/gd/${roomId}/signal`, { type, toUserId, payload }),
           onRemoteStream: (peerId, stream) =>

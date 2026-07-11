@@ -20,37 +20,97 @@
 const STUN_SERVERS = [
   { urls: "stun:stun.l.google.com:19302" },
   { urls: "stun:stun1.l.google.com:19302" },
+  { urls: "stun:stun.cloudflare.com:3478" },
 ];
 
+// ─── TURN configuration ───────────────────────────────────────────────────────
 // TURN relay — REQUIRED for users behind symmetric/carrier-grade NAT (very
 // common on Indian ISPs and mobile data): without it the SDP handshake
 // succeeds ("LIVE") but no media ever flows — black tile, no audio.
-// Default: Open Relay (Metered's free public TURN). Override with your own
-// via env (VITE_TURN_URL=turn:host:3478, VITE_TURN_USERNAME, VITE_TURN_CREDENTIAL)
-// for guaranteed capacity before real launch.
-const TURN_SERVERS = import.meta.env.VITE_TURN_URL
-  ? [{
-      urls: import.meta.env.VITE_TURN_URL,
-      username: import.meta.env.VITE_TURN_USERNAME || "",
-      credential: import.meta.env.VITE_TURN_CREDENTIAL || "",
-    }]
-  : [
-      { urls: "turn:openrelay.metered.ca:80", username: "openrelayproject", credential: "openrelayproject" },
-      { urls: "turn:openrelay.metered.ca:443", username: "openrelayproject", credential: "openrelayproject" },
-      // TCP fallback punches through the strictest firewalls/proxies.
-      { urls: "turn:openrelay.metered.ca:443?transport=tcp", username: "openrelayproject", credential: "openrelayproject" },
-    ];
+//
+// The previous default (openrelay.metered.ca, the free "Open Relay Project")
+// has been SHUT DOWN — it resolves in DNS but allocations never succeed, which
+// both removed our only relay path AND added ~10s of dead ICE-gathering delay
+// to every call. Never ship a hardcoded free relay again; configure one of:
+//
+//   1. Static TURN credentials (any provider / self-hosted coturn):
+//        VITE_TURN_URLS="turn:host:3478,turns:host:443?transport=tcp"
+//        VITE_TURN_USERNAME=...  VITE_TURN_CREDENTIAL=...
+//      (VITE_TURN_URL, singular, still works for backwards compatibility.)
+//
+//   2. Metered.ca dynamic credentials (free tier available at metered.ca):
+//        VITE_METERED_DOMAIN="yourapp.metered.live"
+//        VITE_METERED_API_KEY=...
+//      Fresh relay credentials are fetched at runtime from Metered's REST API.
+//
+// With neither configured we fall back to STUN-only: same-network and
+// non-symmetric-NAT calls still connect, but strict-NAT pairs won't.
+const staticTurnServers = () => {
+  const urls = (import.meta.env.VITE_TURN_URLS || import.meta.env.VITE_TURN_URL || "")
+    .split(",")
+    .map((u) => u.trim())
+    .filter(Boolean);
+  if (urls.length === 0) return [];
+  return [{
+    urls,
+    username: import.meta.env.VITE_TURN_USERNAME || "",
+    credential: import.meta.env.VITE_TURN_CREDENTIAL || "",
+  }];
+};
 
-const ICE_SERVERS = [...STUN_SERVERS, ...TURN_SERVERS];
+async function fetchMeteredIceServers() {
+  const domain = import.meta.env.VITE_METERED_DOMAIN;
+  const apiKey = import.meta.env.VITE_METERED_API_KEY;
+  if (!domain || !apiKey) return null;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 5000);
+  try {
+    const res = await fetch(
+      `https://${domain}/api/v1/turn/credentials?apiKey=${encodeURIComponent(apiKey)}`,
+      { signal: ctrl.signal }
+    );
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const servers = await res.json();
+    return Array.isArray(servers) && servers.length ? servers : null;
+  } catch (e) {
+    console.warn("TURN credential fetch failed — continuing with STUN/static TURN only:", e.message);
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+let iceServersPromise = null;
+let iceServersFetchedAt = 0;
+const ICE_CACHE_TTL_MS = 30 * 60 * 1000; // Metered creds default to multi-hour TTLs
+
+/**
+ * Resolve the full ICE server list (STUN + configured TURN). Cached across
+ * calls so joining a room doesn't refetch credentials every time; refreshed
+ * after 30 minutes so long-lived tabs don't hold expired relay credentials.
+ * NEVER rejects — worst case returns STUN-only.
+ */
+export function getIceServers() {
+  const now = Date.now();
+  if (iceServersPromise && now - iceServersFetchedAt < ICE_CACHE_TTL_MS) return iceServersPromise;
+  iceServersFetchedAt = now;
+  iceServersPromise = (async () => {
+    const dynamic = await fetchMeteredIceServers();
+    if (dynamic) return [...STUN_SERVERS, ...dynamic];
+    return [...STUN_SERVERS, ...staticTurnServers()];
+  })();
+  return iceServersPromise;
+}
 
 export class PeerMesh {
-  constructor({ selfId, localStream, sendSignal, onRemoteStream, onPeerClose, onPeerState }) {
+  constructor({ selfId, localStream, sendSignal, onRemoteStream, onPeerClose, onPeerState, iceServers }) {
     this.selfId = selfId;
     this.localStream = localStream;
     this.sendSignal = sendSignal;          // (toUserId, type, payload) => Promise
     this.onRemoteStream = onRemoteStream;  // (peerId, MediaStream) => void
     this.onPeerClose = onPeerClose;        // (peerId) => void
     this.onPeerState = onPeerState;        // (peerId, connectionState) => void
+    this.iceServers = iceServers || STUN_SERVERS; // resolved via getIceServers()
     this.peers = new Map();                // peerId -> RTCPeerConnection
     this.neg = new Map();                  // peerId -> { makingOffer, ignoreOffer, polite }
   }
@@ -183,7 +243,7 @@ export class PeerMesh {
   }
 
   _makePc(peerId) {
-    const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+    const pc = new RTCPeerConnection({ iceServers: this.iceServers });
     // Higher id = polite (rolls back on collision). Deterministic per pair.
     const st = { makingOffer: false, ignoreOffer: false, polite: this.selfId > peerId, pendingCandidates: [] };
     this.neg.set(peerId, st);

@@ -42,6 +42,17 @@ class GeminiClientWiringTest {
         server.createContext("/v1beta/models", exchange -> {
             String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
             lastRequestBody.set(body);
+            // Simulate Google retiring a model: any "-retired" model 404s, the
+            // way gemini-2.0-flash started 404ing after its June 2026 shutdown.
+            if (exchange.getRequestURI().getPath().contains("-retired")) {
+                byte[] err = "{\"error\":{\"code\":404,\"message\":\"model not found\"}}"
+                    .getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().add("Content-Type", "application/json");
+                exchange.sendResponseHeaders(404, err.length);
+                exchange.getResponseBody().write(err);
+                exchange.close();
+                return;
+            }
             int n = callCount.incrementAndGet();
             // Distinct text per call so we can prove outputs vary with the stubbed AI.
             String text = "GEMINI_REPLY_" + n + " :: model produced this from the transcript";
@@ -123,5 +134,31 @@ class GeminiClientWiringTest {
         // The report request carries the actual transcript answer.
         assertThat(firstReqBody).contains("B-tree index keeps keys sorted");
         assertThat(callCount.get()).isEqualTo(2);
+    }
+
+    @Test
+    void retiredModel_fallsBackToNextCandidate_andRemembersIt() {
+        // Configure a retired primary (404s, like gemini-2.0-flash post-shutdown)
+        // with a working fallback — the exact production outage this guards against.
+        AiProperties props = new AiProperties();
+        props.getGemini().setApiKey("test-dummy-key");
+        props.getGemini().setModel("gemini-retired");
+        props.getGemini().setFallbackModels("gemini-works");
+        props.getGemini().setBaseUrl("http://127.0.0.1:" + server.getAddress().getPort());
+        GeminiClient client = new GeminiClient(props);
+
+        String system = AiPrompts.systemPrompt("DSA", "mid", "MEDIUM");
+        var messages = AiPrompts.buildMessagesForNextQuestion(List.of(), 1, 5);
+
+        // First call: retired model 404s, fallback answers.
+        String reply = client.complete(system, messages);
+        assertThat(reply).startsWith("GEMINI_REPLY_");
+        assertThat(client.getResolvedModel()).isEqualTo("gemini-works");
+
+        // Second call: goes straight to the remembered working model —
+        // exactly one more successful stub hit, no repeated 404 probing.
+        int successesBefore = callCount.get();
+        client.complete(system, messages);
+        assertThat(callCount.get()).isEqualTo(successesBefore + 1);
     }
 }

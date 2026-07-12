@@ -14,7 +14,7 @@
         { "key": "Cross-Origin-Opener-Policy", "value": "same-origin-allow-popups" },
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://accounts.google.com https://apis.google.com https://cdn.jsdelivr.net https://raw.githubusercontent.com; style-src 'self' 'unsafe-inline' https://api.fontshare.com https://accounts.google.com; font-src 'self' https://api.fontshare.com https://cdn.fontshare.com; img-src 'self' data: blob: https:; connect-src 'self' https://*.onrender.com wss://*.onrender.com https://*.interviewace.in wss://*.interviewace.in https://accounts.google.com https://raw.githubusercontent.com https://interviewace.metered.live https://*.metered.live; frame-src https://accounts.google.com; worker-src blob:; media-src blob: https:"
+          "value": "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://accounts.google.com https://apis.google.com https://cdn.jsdelivr.net https://raw.githubusercontent.com https://checkout.razorpay.com; style-src 'self' 'unsafe-inline' https://api.fontshare.com https://accounts.google.com; font-src 'self' https://api.fontshare.com https://cdn.fontshare.com; img-src 'self' data: blob: https:; connect-src 'self' https://*.onrender.com wss://*.onrender.com https://*.interviewace.in wss://*.interviewace.in https://accounts.google.com https://raw.githubusercontent.com https://interviewace.metered.live https://*.metered.live https://*.razorpay.com; frame-src https://accounts.google.com https://api.razorpay.com https://checkout.razorpay.com; worker-src blob:; media-src blob: https:"
         }
       ]
     },

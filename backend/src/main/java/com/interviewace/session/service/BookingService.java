@@ -78,6 +78,8 @@ public class BookingService {
             throw ApiException.notFound("Professional");
         }
 
+        List<Instant> slots = validateProposedSlots(dto.proposedSlots());
+
         SessionRequest req = new SessionRequest();
         req.setDeveloperId(developerId);
         req.setProfessionalId(pro.getId());
@@ -85,10 +87,8 @@ public class BookingService {
         req.setDurationMin(dto.durationMin() == null ? 45 : dto.durationMin());
         req.setMessage(dto.message());
         req.setStatus(RequestStatus.PENDING);
-        if (dto.proposedSlots() != null && !dto.proposedSlots().isEmpty()) {
-            req.setProposedSlots(dto.proposedSlots().stream()
-                .map(Instant::toString).collect(Collectors.joining(",")));
-        }
+        req.setProposedSlots(slots.stream()
+            .map(Instant::toString).collect(Collectors.joining(",")));
         req = requests.save(req);
         notifications.notify(
             pro.getId(),
@@ -106,6 +106,18 @@ public class BookingService {
         if (req.getStatus() != RequestStatus.PENDING) {
             throw ApiException.badRequest("Request already " + req.getStatus());
         }
+
+        // The confirmed time must be one the developer actually proposed —
+        // otherwise the professional could schedule a time the developer never
+        // agreed to (or a formatting bug could corrupt the calendar).
+        List<Instant> proposed = parseSlots(req.getProposedSlots());
+        if (!proposed.isEmpty() && !proposed.contains(dto.chosenSlot())) {
+            throw ApiException.badRequest("Chosen time must be one of the developer's proposed times");
+        }
+        if (dto.chosenSlot().isBefore(Instant.now())) {
+            throw ApiException.badRequest("That proposed time has already passed — decline and ask the developer to rebook");
+        }
+        assertNoOverlap(professionalId, dto.chosenSlot(), req.getDurationMin());
 
         req.setStatus(RequestStatus.ACCEPTED);
         req.setChosenSlot(dto.chosenSlot());
@@ -133,17 +145,18 @@ public class BookingService {
         availability.markBooked(professionalId, dto.chosenSlot());
 
         User pro = users.findById(professionalId).orElseThrow();
+        String when = formatSlot(dto.chosenSlot());
         notifications.notify(
             req.getDeveloperId(),
             NotificationType.BOOKING_REQUEST_ACCEPTED,
             pro.getName() + " accepted your request",
-            "Scheduled for " + dto.chosenSlot() + ". Mode: " + s.getMode() + ".",
+            "Scheduled for " + when + ". Mode: " + s.getMode() + ".",
             "/sessions/" + s.getId()
         );
         users.findById(req.getDeveloperId()).ifPresent(d -> mailer.send(d.getEmail(),
             "Your session with " + pro.getName() + " is confirmed",
             "Hi " + d.getName() + ". " + pro.getName() + " accepted your booking. "
-            + "It's scheduled for " + dto.chosenSlot() + " (" + req.getDurationMin() + " min). "
+            + "It's scheduled for " + when + " (" + req.getDurationMin() + " min). "
             + "You can join from My Sessions when it starts."));
         return toSummary(req);
     }
@@ -215,6 +228,58 @@ public class BookingService {
 
     /* ─────────────── helpers ─────────────── */
 
+    /** Bookings may only be proposed inside the next 30 days. */
+    private static final java.time.Duration BOOKING_WINDOW = java.time.Duration.ofDays(30);
+
+    /**
+     * A request must carry 1–3 proposed times, each in the future and within
+     * the 30-day booking window. Rejecting here (not just in the UI) keeps
+     * garbage timestamps — e.g. a mistyped year like 45766 — out of the
+     * database entirely, deduplicates, and returns them in chronological order.
+     */
+    private List<Instant> validateProposedSlots(List<Instant> raw) {
+        List<Instant> slots = raw == null
+            ? List.<Instant>of()
+            : raw.stream().filter(java.util.Objects::nonNull).distinct().sorted().toList();
+        if (slots.isEmpty()) {
+            throw ApiException.badRequest("Propose at least one time slot");
+        }
+        if (slots.size() > 3) {
+            throw ApiException.badRequest("You can propose at most 3 time slots");
+        }
+        Instant now = Instant.now();
+        Instant latest = now.plus(BOOKING_WINDOW);
+        for (Instant s : slots) {
+            if (!s.isAfter(now)) {
+                throw ApiException.badRequest("Proposed times must be in the future");
+            }
+            if (s.isAfter(latest)) {
+                throw ApiException.badRequest("Proposed times must be within the next 30 days");
+            }
+        }
+        return slots;
+    }
+
+    /**
+     * Prevents the professional from double-booking: the chosen time may not
+     * overlap any of their already-scheduled (or running) sessions.
+     */
+    private void assertNoOverlap(Long professionalId, Instant chosenSlot, Integer durationMin) {
+        long newStart = chosenSlot.toEpochMilli();
+        long newEnd = newStart + (durationMin == null ? 45 : durationMin) * 60_000L;
+        List<MockSession> active = sessions.findByProfessionalIdAndStatusIn(
+            professionalId, List.of(SessionStatus.SCHEDULED, SessionStatus.IN_PROGRESS));
+        for (MockSession s : active) {
+            if (s.getScheduledAt() == null) continue;
+            long start = s.getScheduledAt().toEpochMilli();
+            long end = start + (s.getDurationMin() == null ? 45 : s.getDurationMin()) * 60_000L;
+            if (newStart < end && start < newEnd) {
+                throw ApiException.badRequest(
+                    "You already have a session scheduled at that time — pick a different slot or decline");
+            }
+        }
+    }
+
     private SessionRequest loadAndValidatePro(Long professionalId, Long requestId) {
         SessionRequest req = requests.findById(requestId)
             .orElseThrow(() -> ApiException.notFound("Request"));
@@ -252,6 +317,16 @@ public class BookingService {
             r.getCreatedAt(),
             r.getDecidedAt()
         );
+    }
+
+    // Same zone the Schedule grid is labelled with ("Asia/Calcutta (IST)").
+    private static final java.time.format.DateTimeFormatter SLOT_FORMAT =
+        java.time.format.DateTimeFormatter.ofPattern("EEEE, d MMMM uuuu 'at' hh:mm a 'IST'")
+            .withZone(java.time.ZoneId.of("Asia/Kolkata"));
+
+    /** Human-readable slot for notifications/emails, e.g. "Monday, 14 July 2026 at 09:00 AM IST". */
+    private static String formatSlot(Instant slot) {
+        return slot == null ? "—" : SLOT_FORMAT.format(slot);
     }
 
     private List<java.time.Instant> parseSlots(String csv) {

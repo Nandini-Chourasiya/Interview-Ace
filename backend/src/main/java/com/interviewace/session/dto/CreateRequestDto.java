@@ -14,5 +14,5 @@ public record CreateRequestDto(
     @NotBlank @Size(max = 40) String domain,
     @Min(15) @Max(120) Integer durationMin,
     @Size(max = 1000) String message,
-    @Size(max = 5) List<Instant> proposedSlots
+    @Size(max = 3) List<Instant> proposedSlots
 ) {}

@@ -382,12 +382,20 @@ export const AppShell = ({ children, role: roleProp, title, subtitle, action }) 
                     ))}
                     <div className="my-2 h-px bg-line" />
                     <p className="eyebrow text-ink-3 px-3 py-2">Quick links</p>
-                    {[
+                    {/* Role-scoped: a professional must never be offered developer
+                        actions (e.g. "Start AI interview") that flip the app into
+                        the developer experience. */}
+                    {(role === "professional" ? [
+                      { to: "/requests", label: "View session requests" },
+                      { to: "/schedule", label: "Edit weekly schedule" },
+                      { to: "/sessions", label: "My sessions" },
+                      { to: "/community", label: "Community" },
+                    ] : [
                       { to: "/interview/ai", label: "Start AI interview" },
                       { to: "/professionals", label: "Browse professionals" },
                       { to: "/leaderboard", label: "Leaderboard" },
                       { to: "/community", label: "Community" },
-                    ].map((q) => (
+                    ]).map((q) => (
                       <Link key={q.to} to={q.to} onClick={() => setSearchOpen(false)} className="block rounded-xl px-3 py-2 text-[13px] text-ink-2 hover:bg-bg-tinted/60 hover:text-ink">{q.label}</Link>
                     ))}
                   </div>

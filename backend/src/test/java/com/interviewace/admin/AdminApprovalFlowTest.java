@@ -131,9 +131,68 @@ class AdminApprovalFlowTest {
         assertEquals(HttpStatus.OK, rest.exchange("/api/professionals/" + proId, HttpMethod.GET,
             new HttpEntity<>(bearer(devToken)), String.class).getStatusCode());
 
+        // Requests must now carry 1–3 proposed slots inside the 30-day window.
+        String slot = java.time.Instant.now().plus(java.time.Duration.ofDays(2)).toString();
         ResponseEntity<String> book = rest.exchange("/api/sessions/requests", HttpMethod.POST,
-            new HttpEntity<>("{\"professionalId\":" + proId + ",\"domain\":\"Backend\",\"durationMin\":45}", bearer(devToken)),
+            new HttpEntity<>("{\"professionalId\":" + proId + ",\"domain\":\"Backend\",\"durationMin\":45,"
+                + "\"proposedSlots\":[\"" + slot + "\"]}", bearer(devToken)),
             String.class);
         assertEquals(HttpStatus.OK, book.getStatusCode(), "booking an approved pro must work");
+    }
+
+    /**
+     * The 30-day booking window is enforced server-side: garbage years
+     * (the "12-03-45766" corruption), past times, missing slots and
+     * accept-time slot swaps must all be rejected with 400s.
+     */
+    @Test
+    @Order(5)
+    void bookingSlots_areValidatedServerSide() {
+        // No slots at all
+        assertEquals(HttpStatus.BAD_REQUEST, postRequest("[]").getStatusCode(),
+            "empty slot list must be rejected");
+
+        // A past slot
+        String past = java.time.Instant.now().minus(java.time.Duration.ofDays(1)).toString();
+        assertEquals(HttpStatus.BAD_REQUEST, postRequest("[\"" + past + "\"]").getStatusCode(),
+            "past slots must be rejected");
+
+        // Beyond the 30-day window (including mistyped years like 45766)
+        String farFuture = java.time.Instant.now().plus(java.time.Duration.ofDays(31)).toString();
+        assertEquals(HttpStatus.BAD_REQUEST, postRequest("[\"" + farFuture + "\"]").getStatusCode(),
+            "slots beyond 30 days must be rejected");
+        assertEquals(HttpStatus.BAD_REQUEST, postRequest("[\"+45766-03-12T05:56:00Z\"]").getStatusCode(),
+            "corrupted years must be rejected");
+
+        // Valid request; then the pro must not be able to confirm a time the
+        // developer never proposed.
+        String s1 = java.time.Instant.now().plus(java.time.Duration.ofDays(3)).toString();
+        String s2 = java.time.Instant.now().plus(java.time.Duration.ofDays(4)).toString();
+        ResponseEntity<String> created = postRequest("[\"" + s1 + "\",\"" + s2 + "\"]");
+        assertEquals(HttpStatus.OK, created.getStatusCode());
+        String id = created.getBody().replaceAll(".*\"id\"\\s*:\\s*(\\d+).*", "$1");
+
+        String notProposed = java.time.Instant.now().plus(java.time.Duration.ofDays(5)).toString();
+        ResponseEntity<String> badAccept = rest.exchange("/api/sessions/requests/" + id + "/accept",
+            HttpMethod.PUT,
+            new HttpEntity<>("{\"chosenSlot\":\"" + notProposed + "\",\"mode\":\"VIDEO\"}", bearer(proToken)),
+            String.class);
+        assertEquals(HttpStatus.BAD_REQUEST, badAccept.getStatusCode(),
+            "accepting a never-proposed time must be rejected");
+
+        // Accepting one of the real proposals works and stores the chosen slot.
+        ResponseEntity<String> goodAccept = rest.exchange("/api/sessions/requests/" + id + "/accept",
+            HttpMethod.PUT,
+            new HttpEntity<>("{\"chosenSlot\":\"" + s1 + "\",\"mode\":\"VIDEO\"}", bearer(proToken)),
+            String.class);
+        assertEquals(HttpStatus.OK, goodAccept.getStatusCode(), "accepting a proposed time must work");
+        assertTrue(goodAccept.getBody().contains("ACCEPTED"));
+    }
+
+    private ResponseEntity<String> postRequest(String slotsJson) {
+        return rest.exchange("/api/sessions/requests", HttpMethod.POST,
+            new HttpEntity<>("{\"professionalId\":" + proId + ",\"domain\":\"Backend\",\"durationMin\":45,"
+                + "\"proposedSlots\":" + slotsJson + "}", bearer(devToken)),
+            String.class);
     }
 }

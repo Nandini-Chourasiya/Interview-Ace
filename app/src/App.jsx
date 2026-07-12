@@ -100,11 +100,14 @@ export default function App() {
                 <Route path="/onboarding/professional"  element={<ProfessionalOnboarding />} />
 
                 {/* ── Developer ──────────────────────────────────────────── */}
+                {/* Role-guarded: professionals landing here (e.g. via an old
+                    link) get bounced to their own dashboard instead of the app
+                    silently switching into developer mode. */}
                 <Route path="/dashboard/developer"      element={<P role="DEVELOPER"><DeveloperDashboard /></P>} />
-                <Route path="/interview/ai"             element={<P><AISetup /></P>} />
-                <Route path="/interview/ai/room/:sessionId"    element={<P><AIRoom /></P>} />
-                <Route path="/interview/ai/report/:sessionId"  element={<P><AIReport /></P>} />
-                <Route path="/interview/stranger"       element={<P><StrangerMatch /></P>} />
+                <Route path="/interview/ai"             element={<P role="DEVELOPER"><AISetup /></P>} />
+                <Route path="/interview/ai/room/:sessionId"    element={<P role="DEVELOPER"><AIRoom /></P>} />
+                <Route path="/interview/ai/report/:sessionId"  element={<P role="DEVELOPER"><AIReport /></P>} />
+                <Route path="/interview/stranger"       element={<P role="DEVELOPER"><StrangerMatch /></P>} />
 
                 {/* ── Professional ───────────────────────────────────────── */}
                 {/* Work pages stay locked behind admin approval (ProApprovalGate)
@@ -121,7 +124,7 @@ export default function App() {
                 {/* ── Shared protected ───────────────────────────────────── */}
                 <Route path="/interview/room/:roomCode" element={<P><LiveRoom /></P>} />
                 <Route path="/professionals"            element={<P><Professionals /></P>} />
-                <Route path="/book/:proId"              element={<P><BookingFlow /></P>} />
+                <Route path="/book/:proId"              element={<P role="DEVELOPER"><BookingFlow /></P>} />
                 <Route path="/profile/:userId"          element={<P><Profile /></P>} />
                 <Route path="/profile/me"              element={<P><Profile /></P>} />
                 <Route path="/community"               element={<P><Community /></P>} />

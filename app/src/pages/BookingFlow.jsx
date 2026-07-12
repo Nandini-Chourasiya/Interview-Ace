@@ -6,6 +6,10 @@ import { MetaTag } from "@/components/ui/MetaTag";
 import { Avatar } from "@/components/ui/Avatar";
 import { api, ApiError } from "@/lib/api";
 import { cn } from "@/lib/cn";
+import {
+  BOOKING_WINDOW_DAYS, bookingMinInput, bookingMaxInput,
+  slotProblem, fmtDateLong, fmtTime12,
+} from "@/lib/datetime";
 
 const DURATIONS = [
   { label: "30 min", min: 30 },
@@ -57,12 +61,19 @@ export const BookingFlow = () => {
   const submit = async () => {
     setError(null);
     if (!domain) { setError("Please pick a focus area."); return; }
-    // At least one valid future slot so the pro has a real time to confirm.
-    const proposedSlots = slots
-      .filter(Boolean)
-      .map((s) => new Date(s))
-      .filter((d) => !isNaN(d) && d.getTime() > Date.now())
-      .map((d) => d.toISOString());
+    // Every filled slot must be a real date inside the booking window —
+    // silently dropping a bad one is how corrupted years reached the pro.
+    for (let i = 0; i < slots.length; i++) {
+      if (!slots[i]) continue;
+      const problem = slotProblem(slots[i]);
+      if (problem) {
+        setError(`Time ${i + 1} ${problem}. Pick a time within the next ${BOOKING_WINDOW_DAYS} days.`);
+        return;
+      }
+    }
+    const proposedSlots = [...new Set(
+      slots.filter(Boolean).map((s) => new Date(s).toISOString())
+    )];
     if (proposedSlots.length === 0) { setError("Propose at least one time that works for you."); return; }
     setSubmitting(true);
     try {
@@ -185,19 +196,39 @@ export const BookingFlow = () => {
             {/* Preferred times */}
             <div>
               <p className="eyebrow text-ink-3 mb-1">Propose times <span className="text-danger">*</span></p>
-              <p className="text-[12.5px] text-ink-4 mb-3">Offer up to 3 times that work for you. The pro confirms one.</p>
-              <div className="space-y-2">
-                {slots.map((val, i) => (
-                  <input
-                    key={i}
-                    type="datetime-local"
-                    value={val}
-                    min={new Date(Date.now() + 3600_000).toISOString().slice(0, 16)}
-                    onChange={(e) => { setSlots((s) => s.map((v, j) => (j === i ? e.target.value : v))); if (error) setError(null); }}
-                    aria-label={`Preferred time ${i + 1}`}
-                    className="w-full rounded-xl border border-line bg-bg-elevated p-3 text-[14px] text-ink focus:border-line-strong focus:outline-none"
-                  />
-                ))}
+              <p className="text-[12.5px] text-ink-4 mb-3">
+                Offer up to 3 times within the next {BOOKING_WINDOW_DAYS} days. The pro confirms one.
+              </p>
+              <div className="space-y-3">
+                {slots.map((val, i) => {
+                  const problem = val ? slotProblem(val) : null;
+                  return (
+                    <div key={i}>
+                      <input
+                        type="datetime-local"
+                        value={val}
+                        min={bookingMinInput()}
+                        max={bookingMaxInput()}
+                        onChange={(e) => { setSlots((s) => s.map((v, j) => (j === i ? e.target.value : v))); if (error) setError(null); }}
+                        aria-label={`Preferred time ${i + 1}`}
+                        className={cn(
+                          "w-full rounded-xl border bg-bg-elevated p-3 text-[14px] text-ink focus:outline-none",
+                          problem ? "border-danger/60 focus:border-danger" : "border-line focus:border-line-strong"
+                        )}
+                      />
+                      {val && (
+                        problem ? (
+                          <p className="mt-1.5 text-[12px] text-danger">This time {problem} — pick a time within the next {BOOKING_WINDOW_DAYS} days.</p>
+                        ) : (
+                          <div className="mt-1.5 flex flex-wrap gap-x-6 gap-y-1 px-1">
+                            <span className="text-[12px] text-ink-3"><span className="eyebrow text-ink-4 mr-1.5">Date</span>{fmtDateLong(val)}</span>
+                            <span className="text-[12px] text-ink-3"><span className="eyebrow text-ink-4 mr-1.5">Time</span>{fmtTime12(val)}</span>
+                          </div>
+                        )
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             </div>
 

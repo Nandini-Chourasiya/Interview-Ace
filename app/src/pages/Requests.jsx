@@ -6,6 +6,7 @@ import { MetaTag } from "@/components/ui/MetaTag";
 import { cn } from "@/lib/cn";
 import { api } from "@/lib/api";
 import { toast } from "@/components/ui/Toast";
+import { fmtDateLong, fmtTime12 } from "@/lib/datetime";
 
 const TABS = ["Incoming", "Accepted", "Declined"];
 
@@ -23,12 +24,7 @@ const fmtRel = (iso) => {
   if (m < 24 * 60) return `${Math.round(m / 60)}h ago`;
   return `${Math.round(m / (24 * 60))}d ago`;
 };
-const fmtSlot = (iso) => {
-  if (!iso) return "—";
-  return new Date(iso).toLocaleString("en-US", {
-    weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit",
-  });
-};
+const validSlot = (iso) => iso && !isNaN(new Date(iso));
 
 const mapReq = (r) => ({
   id: r.id,
@@ -76,7 +72,7 @@ export const Requests = () => {
   const declined = items.filter((r) => r.status === "declined");
 
   const accept = async (r) => {
-    const slot = picked[r.id] || r.proposedSlots[0];
+    const slot = picked[r.id] || r.proposedSlots.find(validSlot);
     if (!slot) { toast.error("Pick a time slot to confirm."); return; }
     setBusyId(r.id);
     try {
@@ -153,7 +149,9 @@ export const Requests = () => {
                     </div>
                     <p className={cn("mt-2 text-[13.5px] leading-[1.55] text-ink-2", !open && "line-clamp-2")}>&ldquo;{r.message}&rdquo;</p>
                     {r.status === "accepted" && r.chosenSlot && (
-                      <p className="mt-2 text-[12.5px] text-success">Confirmed for {fmtSlot(r.chosenSlot)} · awaiting developer payment</p>
+                      <p className="mt-2 text-[12.5px] text-success">
+                        Confirmed for {fmtDateLong(r.chosenSlot)} · {fmtTime12(r.chosenSlot)} · awaiting developer payment
+                      </p>
                     )}
                     {(r.message || "").length > 80 && (
                       <button onClick={() => setOpenId(open ? null : r.id)} className="mt-2 eyebrow text-ink-3 hover:text-ink">
@@ -180,17 +178,31 @@ export const Requests = () => {
                     {r.proposedSlots.length === 0 ? (
                       <p className="mt-2 text-[13px] text-ink-3">No times proposed — confirm to schedule and coordinate over chat.</p>
                     ) : (
-                      <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                        {r.proposedSlots.map((s) => {
-                          const sel = (picked[r.id] || r.proposedSlots[0]) === s;
+                      <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                        {r.proposedSlots.map((s, idx) => {
+                          const ok = validSlot(s);
+                          const sel = ok && (picked[r.id] || r.proposedSlots.find(validSlot)) === s;
                           return (
                             <button
-                              key={s}
+                              key={`${s}-${idx}`}
+                              disabled={!ok}
                               onClick={() => setPicked((p) => ({ ...p, [r.id]: s }))}
-                              className={cn("pill border px-3 py-2 text-[12.5px] transition-colors text-left",
-                                sel ? "border-ink bg-ink text-bg" : "border-line bg-bg-elevated text-ink-2 hover:border-line-strong")}
+                              className={cn("rounded-xl border px-4 py-3 transition-colors text-left",
+                                !ok ? "border-line bg-bg-elevated opacity-50 cursor-not-allowed"
+                                  : sel ? "border-ink bg-ink text-bg"
+                                  : "border-line bg-bg-elevated text-ink-2 hover:border-line-strong")}
                             >
-                              {fmtSlot(s)}
+                              <span className="eyebrow block opacity-60">Option {idx + 1}</span>
+                              {ok ? (
+                                <>
+                                  <span className="eyebrow mt-2 block opacity-60">Date</span>
+                                  <span className="block text-[13px] font-medium leading-snug">{fmtDateLong(s)}</span>
+                                  <span className="eyebrow mt-2 block opacity-60">Time</span>
+                                  <span className="block text-[13px] font-medium">{fmtTime12(s)}</span>
+                                </>
+                              ) : (
+                                <span className="mt-2 block text-[12.5px]">Invalid time — ask the developer to rebook</span>
+                              )}
                             </button>
                           );
                         })}

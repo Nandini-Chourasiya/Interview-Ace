@@ -9,6 +9,7 @@ import { useRole } from "@/hooks/useRole";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { toast } from "@/components/ui/Toast";
+import { fmtDateTimeShort } from "@/lib/datetime";
 
 const TABS = ["Upcoming", "Past", "Cancelled"];
 
@@ -25,12 +26,8 @@ const initialsOf = (n) => {
   const p = n.trim().split(/\s+/);
   return p.length === 1 ? p[0].slice(0, 2).toUpperCase() : (p[0][0] + p[p.length - 1][0]).toUpperCase();
 };
-const fmtDate = (iso) => {
-  if (!iso) return "—";
-  const d = new Date(iso);
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric" }) + " · " +
-    d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
-};
+// Full date incl. year — omitting the year hid the corrupted-year booking bug.
+const fmtDate = (iso) => fmtDateTimeShort(iso);
 
 const TYPE_LABEL = { AI: "AI mock", STRANGER: "Peer mock", PROFESSIONAL: "1:1 session", GD: "Group discussion" };
 const STATUS_LABEL = {

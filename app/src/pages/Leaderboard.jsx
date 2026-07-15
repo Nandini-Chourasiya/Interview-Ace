@@ -4,6 +4,7 @@ import { Avatar } from "@/components/ui/Avatar";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/cn";
 import { api } from "@/lib/api";
+import { subscribe } from "@/lib/stomp";
 
 const PERIODS = [
   { label: "This week", value: "week" },
@@ -46,13 +47,15 @@ export const Leaderboard = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [BADGES, setBadgesState] = useState([]);
+  const [badgeReloadKey, setBadgeReloadKey] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     (async () => {
       try {
-        const params = new URLSearchParams({ limit: "50" });
+        const params = new URLSearchParams({ limit: "100" });
         if (period !== "all") params.set("period", period);
         const res = await api.get(`/api/leaderboard?${params}`);
         if (cancelled) return;
@@ -72,6 +75,25 @@ export const Leaderboard = () => {
     return () => { cancelled = true; };
   }, [period, reloadKey]);
 
+  // Real-time: XP awards (interview/GD completed) and badge unlocks broadcast
+  // to /topic/leaderboard (see XpService/BadgeService). A short debounce
+  // coalesces bursts — e.g. one award that also unlocks a badge — into a
+  // single refresh instead of two back-to-back refetches.
+  useEffect(() => {
+    let unsub;
+    let debounceTimer;
+    (async () => {
+      unsub = await subscribe("/topic/leaderboard", () => {
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(() => {
+          setReloadKey((k) => k + 1);
+          setBadgeReloadKey((k) => k + 1);
+        }, 300);
+      });
+    })();
+    return () => { clearTimeout(debounceTimer); unsub?.(); };
+  }, []);
+
   // Name search filters the loaded rows client-side (the API already returns
   // the full ranked window). While searching we hide the podium and show every
   // match — with its real rank — in a single flat list.
@@ -89,14 +111,13 @@ export const Leaderboard = () => {
   const rest = matches;
 
   // Real badges from /api/me/badges
-  const [BADGES, setBadgesState] = useState([]);
   useEffect(() => {
     let cancelled = false;
     api.get("/api/me/badges")
       .then((b) => { if (!cancelled) setBadgesState(b || []); })
       .catch(() => { if (!cancelled) setBadgesState([]); });
     return () => { cancelled = true; };
-  }, []);
+  }, [badgeReloadKey]);
 
   return (
     <AppShell title="Leaderboard" subtitle="Honest rankings. No pay-to-rank.">
@@ -251,12 +272,12 @@ export const Leaderboard = () => {
                         key={b.name}
                         className={cn(
                           "badge-pop group flex flex-col items-center gap-2 rounded-xl border p-3 text-center transition-all duration-300 hover:-translate-y-0.5",
-                          b.earned ? "border-line bg-bg hover:border-line-strong" : "border-line border-dashed bg-bg-tinted opacity-50"
+                          b.earned ? "border-line-strong hover:border-ink/30" : "border-line border-dashed bg-bg-tinted opacity-50"
                         )}
-                        style={{ animationDelay: `${i * 60}ms` }}
+                        style={{ animationDelay: `${i * 60}ms`, ...(b.earned ? { background: (b.color || "#d6f33d") + "14" } : {}) }}
                         title={b.desc}
                       >
-                        <span className="flex h-10 w-10 items-center justify-center rounded-full text-[20px] transition-transform duration-300 group-hover:scale-110" style={{ background: b.earned ? (b.color || "#d6f33d") + "33" : "var(--bg-tinted)" }}>{BADGE_ICONS[b.icon] || "🏅"}</span>
+                        <span className="flex h-10 w-10 items-center justify-center rounded-full text-[20px] transition-transform duration-300 group-hover:scale-110" style={{ background: b.earned ? (b.color || "#d6f33d") + "4d" : "var(--bg-tinted)" }}>{BADGE_ICONS[b.icon] || "🏅"}</span>
                         <span className="eyebrow text-ink leading-tight text-center">{b.name}</span>
                       </li>
                     ))}

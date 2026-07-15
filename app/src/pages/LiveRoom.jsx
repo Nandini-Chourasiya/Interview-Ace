@@ -7,6 +7,7 @@ import { api } from "@/lib/api";
 import { subscribe, publish, connectStomp } from "@/lib/stomp";
 import { useAuth } from "@/lib/auth";
 import { PeerMesh, getLocalMedia, getIceServers } from "@/lib/webrtc";
+import { CollabCodeEditor } from "@/components/room/CollabCodeEditor";
 
 const TABS = ["chat", "notes"];
 const LANGS = ["JavaScript", "Python", "Java", "Go", "C++", "TypeScript"];
@@ -550,6 +551,12 @@ export const LiveRoom = () => {
     publish(`/app/sessions/${sessionId}/code`, { code: value, language });
   };
 
+  // Language change is also shared so both participants see the same mode.
+  const changeLanguage = (lang) => {
+    setLanguage(lang);
+    publish(`/app/sessions/${sessionId}/code`, { code, language: lang });
+  };
+
   const leave = async () => {
     const ok = await confirmDialog({
       title: "Leave the interview?",
@@ -726,24 +733,13 @@ export const LiveRoom = () => {
 
           {view === "code" && (
             <div className="absolute inset-0 p-3">
-              <div className="h-full overflow-hidden rounded-2xl border border-white/10 bg-[#0d0d0d]">
-                <div className="flex h-9 items-center justify-between border-b border-white/10 px-3">
-                  <select
-                    value={language}
-                    onChange={(e) => { setLanguage(e.target.value); publish(`/app/sessions/${sessionId}/code`, { code, language: e.target.value }); }}
-                    className="bg-transparent text-[12px] text-white/80 focus:outline-none"
-                  >
-                    {LANGS.map((l) => <option key={l} className="bg-[#1a1a1a]">{l}</option>)}
-                  </select>
-                  <span className="text-[11px] text-white/40">Shared · syncs live</span>
-                </div>
-                <textarea
-                  value={code}
-                  onChange={(e) => onCodeChange(e.target.value)}
-                  spellCheck={false}
-                  className="h-[calc(100%-36px)] w-full resize-none bg-transparent p-4 font-mono text-[13px] leading-[1.6] text-white focus:outline-none"
-                />
-              </div>
+              <CollabCodeEditor
+                code={code}
+                onCodeChange={onCodeChange}
+                language={language}
+                onLanguageChange={changeLanguage}
+                languages={LANGS}
+              />
               {/* Floating remote tile so the counterpart stays visible while coding.
                   A MediaStream can feed two <video> elements; audio still comes
                   from the (hidden) main grid element. */}

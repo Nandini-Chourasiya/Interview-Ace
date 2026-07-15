@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/Input";
 import { Chip } from "@/components/ui/ChipSelect";
 import { cn } from "@/lib/cn";
 import { api } from "@/lib/api";
+import { subscribe } from "@/lib/stomp";
 import { TiltCard } from "@/components/ui/TiltCard";
 
 const COLORS = ["#d6f33d", "#178a5a", "#b8a3ff", "#ffb59a", "#e9f97a", "#ff8676", "#15163b"];
@@ -60,7 +61,9 @@ export const Professionals = () => {
           rating: p.rating ? Number(p.rating) : 0,
           reviews: p.reviewCount || 0,
           rate: p.hourlyRatePaise ? Math.round(p.hourlyRatePaise / 100) : 0,
-          online: p.available,
+          // Real presence: online only when the professional holds a live
+          // authenticated connection right now (not the stored availability flag).
+          online: !!p.online,
           verified: p.verified,
           skills: Array.from(p.skills || []),
           domain: p.domain || "",
@@ -78,6 +81,20 @@ export const Professionals = () => {
     }, 250);
     return () => { cancelled = true; clearTimeout(t); };
   }, [search, domains, minRating, reloadKey]);
+
+  // Live presence: the backend broadcasts { userId, online } whenever a
+  // professional connects or disconnects. Reflect it immediately so "Online
+  // right now" stays accurate without a manual refresh.
+  useEffect(() => {
+    let unsub;
+    (async () => {
+      unsub = await subscribe("/topic/presence", (evt) => {
+        if (!evt || evt.userId == null) return;
+        setPros((arr) => arr.map((p) => (p.rawId === evt.userId ? { ...p, online: !!evt.online } : p)));
+      });
+    })();
+    return () => { unsub?.(); };
+  }, []);
 
   const filtered = useMemo(() => {
     let list = pros.filter((p) => {

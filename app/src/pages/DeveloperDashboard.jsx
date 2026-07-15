@@ -306,8 +306,11 @@ const BadgeGrid = ({ badges }) => (
       <div
         key={b.name}
         title={b.desc}
-        className={`group flex flex-col items-center gap-2 rounded-xl p-3 transition-all duration-200 ${b.earned ? "hover:scale-105" : "opacity-40 grayscale"}`}
-        style={{ background: b.earned ? `${b.color}18` : "var(--color-bg-tinted)" }}
+        className={`group flex flex-col items-center gap-2 rounded-xl border p-3 transition-all duration-200 ${b.earned ? "hover:scale-105" : "border-transparent opacity-40 grayscale"}`}
+        style={{
+          background: b.earned ? `${b.color}2e` : "var(--color-bg-tinted)",
+          borderColor: b.earned ? `${b.color}55` : "transparent",
+        }}
       >
         <div
           className="flex h-10 w-10 items-center justify-center rounded-full text-[18px] transition-transform duration-200 group-hover:scale-110"

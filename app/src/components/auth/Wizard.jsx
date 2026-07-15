@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import { Logo } from "@/components/ui/Logo";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { Button } from "@/components/ui/Button";
 import { MetaTag } from "@/components/ui/MetaTag";
+import { useConfirm } from "@/components/ui/Modal";
 import { cn } from "@/lib/cn";
 
 export const Wizard = ({ steps, initialData = {}, onComplete, role }) => {
@@ -12,6 +13,11 @@ export const Wizard = ({ steps, initialData = {}, onComplete, role }) => {
   const [direction, setDirection] = useState(1);
   const [errors, setErrors] = useState([]);
   const [submitting, setSubmitting] = useState(false);
+  // Unsaved-progress guard: dirty once the user edits anything, cleared on a
+  // successful completion so leaving to the dashboard doesn't warn.
+  const [dirty, setDirty] = useState(false);
+  const [completed, setCompleted] = useState(false);
+  const confirmDialog = useConfirm();
 
   const current = steps[idx];
   const isLast = idx === steps.length - 1;
@@ -19,8 +25,44 @@ export const Wizard = ({ steps, initialData = {}, onComplete, role }) => {
 
   const update = (patch) => {
     setData((d) => ({ ...d, ...patch }));
+    setDirty(true);
     // Clear errors on any field update
     setErrors([]);
+  };
+
+  // Warn before the browser discards unsaved onboarding progress (refresh,
+  // tab close, or a navigation that unloads the page). Active only while there
+  // are unsaved changes and onboarding hasn't completed. Uses the browser's
+  // standard unload confirmation — no custom modal.
+  useEffect(() => {
+    if (!dirty || completed) return;
+    const onBeforeUnload = (e) => {
+      e.preventDefault();
+      // Modern browsers show their own standard wording; returnValue must be set.
+      e.returnValue = "You have unsaved onboarding progress. Refreshing or leaving this page will discard all entered information. Do you want to continue?";
+      return e.returnValue;
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [dirty, completed]);
+
+  // Reset clears ONLY the onboarding data and returns to step one. It does not
+  // touch the user's account or authentication (initialData keeps any identity
+  // fields carried in for already-signed-in users).
+  const reset = async () => {
+    const ok = await confirmDialog({
+      title: "Reset onboarding?",
+      body: "This clears everything you've entered and returns to the first step. Your account and sign-in are not affected.",
+      confirmText: "Reset",
+      danger: true,
+    });
+    if (!ok) return;
+    setData(initialData);
+    setIdx(0);
+    setErrors([]);
+    setDirty(false);
+    setDirection(-1);
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   const next = async () => {
@@ -39,6 +81,7 @@ export const Wizard = ({ steps, initialData = {}, onComplete, role }) => {
       setSubmitting(true);
       try {
         await onComplete?.(data);
+        setCompleted(true); // success — drop the unsaved-changes guard
       } catch (e) {
         const msg = e?.message || "Could not complete onboarding";
         setErrors([msg]);
@@ -116,7 +159,10 @@ export const Wizard = ({ steps, initialData = {}, onComplete, role }) => {
           </div>
 
           <div className="mt-12 flex items-center justify-between border-t border-line pt-8">
-            <Button variant="outline" size="md" onClick={back} disabled={idx === 0}>← Back</Button>
+            <div className="flex items-center gap-2">
+              <Button variant="outline" size="md" onClick={back} disabled={idx === 0}>← Back</Button>
+              <Button variant="ghost" size="sm" onClick={reset} disabled={submitting}>Reset</Button>
+            </div>
             <span className="eyebrow text-ink-3 lg:hidden">{idx + 1} / {steps.length}</span>
             <Button size="md" onClick={next} disabled={submitting} iconRight={<Arrow />}>
               {submitting ? "Creating your account…" : isLast ? "Complete onboarding" : "Continue"}

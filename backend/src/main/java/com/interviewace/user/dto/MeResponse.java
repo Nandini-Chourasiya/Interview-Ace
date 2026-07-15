@@ -28,7 +28,11 @@ public record MeResponse(
         Integer streakDays,
         Integer totalSessions,
         Set<String> skills,
-        Set<String> languages
+        Set<String> languages,
+        java.time.LocalDate dateOfBirth,
+        String phone,
+        Integer graduationYear,
+        String cgpa
     ) {}
 
     public record ProfessionalBlock(

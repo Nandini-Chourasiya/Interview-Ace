@@ -20,13 +20,16 @@ public class UserService {
     private final UserRepository users;
     private final DeveloperProfileRepository devProfiles;
     private final ProfessionalProfileRepository proProfiles;
+    private final com.interviewace.skill.SkillService skills;
 
     public UserService(UserRepository users,
                        DeveloperProfileRepository devProfiles,
-                       ProfessionalProfileRepository proProfiles) {
+                       ProfessionalProfileRepository proProfiles,
+                       com.interviewace.skill.SkillService skills) {
         this.users = users;
         this.devProfiles = devProfiles;
         this.proProfiles = proProfiles;
+        this.skills = skills;
     }
 
     @Transactional(readOnly = true)
@@ -42,7 +45,8 @@ public class UserService {
                     p.getDomain(), p.getResumeUrl(),
                     p.getLinkedinUrl(), p.getGithubUrl(), p.getPortfolioUrl(),
                     p.getXp(), p.getLevel(), p.getStreakDays(), p.getTotalSessions(),
-                    p.getSkills(), p.getLanguages()
+                    p.getSkills(), p.getLanguages(),
+                    p.getDateOfBirth(), p.getPhone(), p.getGraduationYear(), p.getCgpa()
                 );
             }
         } else if (u.getRole() == Role.PROFESSIONAL) {
@@ -68,6 +72,10 @@ public class UserService {
         if (req.name() != null && !req.name().isBlank()) u.setName(req.name().trim());
 
         if (u.getRole() == Role.DEVELOPER) {
+            // Backend is the source of truth: enforce the same rules the
+            // onboarding UI applies (age 16–80, graduation year ≤ current+8,
+            // CGPA 0–10 or percentage 0–100, phone exactly 10 digits).
+            validateDeveloperPersonalFields(req);
             DeveloperProfile p = devProfiles.findById(userId).orElseGet(() -> {
                 DeveloperProfile fresh = new DeveloperProfile();
                 fresh.setUserId(userId);
@@ -83,6 +91,10 @@ public class UserService {
             if (req.portfolioUrl() != null) p.setPortfolioUrl(req.portfolioUrl().trim());
             if (req.skills() != null) p.setSkills(new HashSet<>(req.skills()));
             if (req.languages() != null) p.setLanguages(new HashSet<>(req.languages()));
+            if (req.dateOfBirth() != null) p.setDateOfBirth(req.dateOfBirth());
+            if (req.phone() != null) p.setPhone(req.phone().isBlank() ? null : req.phone().trim());
+            if (req.graduationYear() != null) p.setGraduationYear(req.graduationYear());
+            if (req.cgpa() != null) p.setCgpa(req.cgpa().isBlank() ? null : req.cgpa().trim());
             devProfiles.save(p);
         } else if (u.getRole() == Role.PROFESSIONAL) {
             ProfessionalProfile p = proProfiles.findById(userId).orElseGet(() -> {
@@ -106,7 +118,49 @@ public class UserService {
             proProfiles.save(p);
         }
         users.save(u);
+        // Persist any new skills into the shared catalog so future users see
+        // them as suggestions (custom skills become permanent, not session-only).
+        if (req.skills() != null) skills.addAll(req.skills());
         return me(userId);
+    }
+
+    /**
+     * Mirrors the developer onboarding UI rules so the backend stays the source
+     * of truth even if the frontend checks are bypassed. Bean-validation on the
+     * DTO covers the static bounds (not-future DOB, 10-digit phone, year ≥ 1950);
+     * the dynamic/range rules that annotations can't express live here.
+     */
+    private void validateDeveloperPersonalFields(UpdateProfileRequest req) {
+        if (req.dateOfBirth() != null) {
+            java.time.LocalDate dob = req.dateOfBirth();
+            java.time.LocalDate today = java.time.LocalDate.now();
+            if (dob.isAfter(today)) throw ApiException.badRequest("Date of birth can't be in the future");
+            int age = java.time.Period.between(dob, today).getYears();
+            if (age < 16) throw ApiException.badRequest("You must be at least 16 years old");
+            if (age > 80) throw ApiException.badRequest("Age can't be more than 80 years");
+        }
+        if (req.graduationYear() != null) {
+            int max = java.time.Year.now().getValue() + 8;
+            if (req.graduationYear() < 1950 || req.graduationYear() > max) {
+                throw ApiException.badRequest("Graduation year must be between 1950 and " + max);
+            }
+        }
+        if (req.phone() != null && !req.phone().isBlank() && !req.phone().trim().matches("\\d{10}")) {
+            throw ApiException.badRequest("Mobile number must be exactly 10 digits");
+        }
+        if (req.cgpa() != null && !req.cgpa().isBlank()) {
+            String raw = req.cgpa().trim();
+            boolean percent = raw.endsWith("%");
+            String num = percent ? raw.substring(0, raw.length() - 1).trim() : raw;
+            if (!num.matches("\\d+(\\.\\d+)?")) {
+                throw ApiException.badRequest("Enter a valid CGPA (0–10) or percentage (0–100)");
+            }
+            double val = Double.parseDouble(num);
+            if (val < 0) throw ApiException.badRequest("CGPA / percentage can't be negative");
+            if (percent || val > 10) {
+                if (val > 100) throw ApiException.badRequest("Percentage can't be more than 100");
+            }
+        }
     }
 
     public String updateAvatarUrl(Long userId, String url) {

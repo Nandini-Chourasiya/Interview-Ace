@@ -6,6 +6,7 @@ import com.interviewace.user.DeveloperProfileRepository;
 import com.interviewace.user.domain.DeveloperProfile;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -38,6 +39,7 @@ public class XpService {
     private final BadgeService badges;
     private final com.interviewace.xp.XpEventRepository events;
     private final org.springframework.transaction.support.TransactionTemplate awardTx;
+    private final SimpMessagingTemplate broker;
 
     private static final int MAX_AWARD_ATTEMPTS = 3;
 
@@ -45,11 +47,13 @@ public class XpService {
                      NotificationService notifications,
                      BadgeService badges,
                      com.interviewace.xp.XpEventRepository events,
-                     org.springframework.transaction.PlatformTransactionManager txManager) {
+                     org.springframework.transaction.PlatformTransactionManager txManager,
+                     SimpMessagingTemplate broker) {
         this.profiles = profiles;
         this.notifications = notifications;
         this.badges = badges;
         this.events = events;
+        this.broker = broker;
         // Each award attempt runs in its own transaction so an optimistic-lock
         // conflict can be retried without poisoning the caller's transaction.
         this.awardTx = new org.springframework.transaction.support.TransactionTemplate(txManager);
@@ -68,7 +72,19 @@ public class XpService {
         if (amount <= 0) return null;
         for (int attempt = 1; ; attempt++) {
             try {
-                return awardTx.execute(tx -> doAward(userId, amount, reason));
+                DeveloperProfile result = awardTx.execute(tx -> doAward(userId, amount, reason));
+                // Broadcast only AFTER the award has committed: a client
+                // refetching on this signal must never read pre-commit state.
+                // awardTx is REQUIRES_NEW, so it has committed by the time
+                // execute() returns. A failed broadcast must not fail the award.
+                if (result != null) {
+                    try {
+                        broker.convertAndSend("/topic/leaderboard", java.util.Map.of("type", "xp", "userId", userId));
+                    } catch (Exception e) {
+                        log.warn("Leaderboard broadcast failed for user {}: {}", userId, e.getMessage());
+                    }
+                }
+                return result;
             } catch (org.springframework.dao.OptimisticLockingFailureException e) {
                 if (attempt >= MAX_AWARD_ATTEMPTS) {
                     log.error("XP award lost after {} attempts (user {}, +{} for {})",

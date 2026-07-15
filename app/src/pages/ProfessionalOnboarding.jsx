@@ -166,7 +166,7 @@ const Step3 = ({ data, update }) => {
         onChange={(v) => update({ skills: v })}
         skillPool={skillPool}
         onAddCustomSkill={(s) => setSkillPool((p) => [...p, s])}
-        min={5}
+        min={2}
         max={10}
       />
       <ChipMultiSelect
@@ -175,7 +175,7 @@ const Step3 = ({ data, update }) => {
         value={data.domains || []}
         onChange={(v) => update({ domains: v })}
         max={4}
-        hint="Pick up to 4 domains"
+        hint="Pick 2–4 domains"
       />
     </div>
   );
@@ -327,8 +327,8 @@ const validateStep2 = (d) => {
 
 const validateStep3 = (d) => {
   const errs = [];
-  if (!d.skills || d.skills.length < 5) errs.push(`Select at least 5 skills (you've selected ${(d.skills || []).length})`);
-  if (!d.domains || d.domains.length < 1) errs.push("Select at least 1 domain you'll interview in");
+  if (!d.skills || d.skills.length < 2) errs.push(`Select at least 2 skills (you've selected ${(d.skills || []).length})`);
+  if (!d.domains || d.domains.length < 2) errs.push(`Select at least 2 domains you'll interview in (you've selected ${(d.domains || []).length})`);
   return errs;
 };
 
@@ -387,18 +387,34 @@ const STEPS = [
 
 export const ProfessionalOnboarding = () => {
   const nav = useNavigate();
-  const { user, signup, refreshMe } = useAuth();
+  const { user, signup, login, refreshMe } = useAuth();
 
   const handleComplete = async (data) => {
     // Already-authenticated users (e.g. first-time Google sign-in) skip signup.
     if (!user) {
       if (!data.email || !data.password) throw new Error("Missing email/password in step 1");
-      await signup({
-        email: data.email,
-        password: data.password,
-        name: data.name || data.fullName || "Professional",
-        role: "PROFESSIONAL",
-      });
+      try {
+        await signup({
+          email: data.email,
+          password: data.password,
+          name: data.name || data.fullName || "Professional",
+          role: "PROFESSIONAL",
+        });
+      } catch (e) {
+        // A prior submit retried after a cold-start timeout may have already
+        // created this account. If these exact credentials authenticate, it's
+        // the same person resuming — log them in and finish. Otherwise the
+        // email genuinely belongs to someone else: surface the error.
+        if (e?.status === 409) {
+          try {
+            await login(data.email, data.password);
+          } catch {
+            throw new Error("Email already registered");
+          }
+        } else {
+          throw e;
+        }
+      }
     }
     persistRole("professional");
 

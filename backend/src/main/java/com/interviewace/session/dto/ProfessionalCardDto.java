@@ -16,6 +16,7 @@ public record ProfessionalCardDto(
     Integer reviewCount,
     boolean verified,
     boolean available,
+    boolean online,
     Set<String> skills,
     Integer responseRatePct,
     Integer avgResponseMin

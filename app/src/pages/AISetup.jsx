@@ -53,7 +53,7 @@ const MODES = [
 export const AISetup = () => {
   const nav = useNavigate();
   const [step, setStep] = useState(0);
-  const [config, setConfig] = useState({ domain: null, role: "", level: null, difficulty: "Medium", duration: "45 min", mode: "text", camera: false, useResume: true });
+  const [config, setConfig] = useState({ domain: null, role: "", level: null, difficulty: "Medium", duration: "45 min", mode: "text", camera: false });
 
   const update = (patch) => setConfig((c) => ({ ...c, ...patch }));
 
@@ -161,12 +161,6 @@ export const AISetup = () => {
             <ChipSingle label="Company level" options={COMPANY_LEVELS} value={config.level} onChange={(v) => update({ level: v })} />
             <ChipSingle label="Difficulty" options={DIFFICULTIES} value={config.difficulty} onChange={(v) => update({ difficulty: v })} />
             <ChipSingle label="Duration" options={DURATIONS} value={config.duration} onChange={(v) => update({ duration: v })} />
-
-            <label className="flex items-center gap-3 mt-2 cursor-pointer">
-              <input type="checkbox" checked={config.useResume} onChange={(e) => update({ useResume: e.target.checked })} className="h-4 w-4 accent-[var(--ink)]" />
-              <span className="text-[14px] text-ink">Tailor to my resume</span>
-              <MetaTag>Recommended</MetaTag>
-            </label>
 
             <div className="mt-4 flex items-center justify-between">
               <Button variant="outline" onClick={() => setStep(0)}>← Back</Button>

@@ -192,15 +192,15 @@ export const Sessions = () => {
       ...sessions.filter((s) => ["scheduled", "in_progress"].includes(s.status)),
       ...gdHistory.filter((g) => g.status === "in_progress"),
     ];
-    // Soonest first; items without a time go last.
-    return items.sort((a, b) => new Date(a.when || 8.64e15) - new Date(b.when || 8.64e15));
+    // Soonest first; items without a time go last. Cap at 10.
+    return items.sort((a, b) => new Date(a.when || 8.64e15) - new Date(b.when || 8.64e15)).slice(0, 10);
   }, [requests, sessions, gdHistory]);
 
   const past = useMemo(
     () => [
       ...sessions.filter((s) => s.status === "completed"),
       ...gdHistory.filter((g) => g.status === "completed"),
-    ].sort((a, b) => new Date(b.endedAt || b.when || 0) - new Date(a.endedAt || a.when || 0)),
+    ].sort((a, b) => new Date(b.endedAt || b.when || 0) - new Date(a.endedAt || a.when || 0)).slice(0, 30),
     [sessions, gdHistory]
   );
 
@@ -209,7 +209,7 @@ export const Sessions = () => {
       ...sessions.filter((s) => ["cancelled", "abandoned"].includes(s.status)),
       ...requests.filter((r) => ["rejected", "cancelled", "expired"].includes(r.status)),
     ];
-    return items.sort((a, b) => new Date(b.decidedAt || b.when || 0) - new Date(a.decidedAt || a.when || 0));
+    return items.sort((a, b) => new Date(b.decidedAt || b.when || 0) - new Date(a.decidedAt || a.when || 0)).slice(0, 30);
   }, [sessions, requests]);
 
   const cancelReason = (item) => {

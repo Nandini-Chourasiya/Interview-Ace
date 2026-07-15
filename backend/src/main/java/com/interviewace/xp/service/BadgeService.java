@@ -11,8 +11,11 @@ import com.interviewace.xp.domain.EarnedBadge;
 import com.interviewace.xp.dto.BadgeDto;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.HashMap;
 import java.util.List;
@@ -36,17 +39,20 @@ public class BadgeService {
     private final DeveloperProfileRepository profiles;
     private final NotificationService notifications;
     private final jakarta.persistence.EntityManager em;
+    private final SimpMessagingTemplate broker;
 
     public BadgeService(BadgeRepository badges,
                         EarnedBadgeRepository earned,
                         DeveloperProfileRepository profiles,
                         NotificationService notifications,
-                        jakarta.persistence.EntityManager em) {
+                        jakarta.persistence.EntityManager em,
+                        SimpMessagingTemplate broker) {
         this.badges = badges;
         this.earned = earned;
         this.profiles = profiles;
         this.notifications = notifications;
         this.em = em;
+        this.broker = broker;
     }
 
     public void checkAndAwardForUser(Long userId) {
@@ -66,6 +72,11 @@ public class BadgeService {
                 b.getDescription() == null ? "Congrats!" : b.getDescription(),
                 "/profile/me");
             log.info("Awarded badge '{}' to user {}", b.getSlug(), userId);
+
+            // Live leaderboard: badge panels (Leaderboard, Dashboard) refresh on
+            // this broadcast. Fire only AFTER the surrounding transaction commits
+            // so a client refetching on the signal can't read pre-commit state.
+            broadcastBadgeAfterCommit(userId, b.getSlug());
         }
     }
 
@@ -84,6 +95,34 @@ public class BadgeService {
     }
 
     /* ─────────────── helpers ─────────────── */
+
+    /**
+     * Broadcast a leaderboard refresh signal once the current transaction
+     * commits, so a client refetching on the signal reads post-commit state.
+     * If no transaction is active (defensive — all callers here are
+     * transactional), send immediately. A failed broadcast is logged, never
+     * propagated: it must not roll back a badge award.
+     */
+    private void broadcastBadgeAfterCommit(Long userId, String badgeSlug) {
+        Runnable send = () -> {
+            try {
+                broker.convertAndSend("/topic/leaderboard",
+                    java.util.Map.of("type", "badge", "userId", userId, "badgeSlug", badgeSlug));
+            } catch (Exception e) {
+                log.warn("Leaderboard broadcast failed for badge {} user {}: {}", badgeSlug, userId, e.getMessage());
+            }
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    send.run();
+                }
+            });
+        } else {
+            send.run();
+        }
+    }
 
     private Map<String, Boolean> computeQualifications(DeveloperProfile p, Long userId) {
         Map<String, Boolean> q = new HashMap<>();

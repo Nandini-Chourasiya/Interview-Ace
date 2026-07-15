@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Wizard } from "@/components/auth/Wizard";
 import { Input, Textarea } from "@/components/ui/Input";
@@ -10,16 +10,85 @@ import { setRole as persistRole } from "@/hooks/useRole";
 
 const BASE_SKILLS = ["JavaScript", "TypeScript", "Python", "Java", "Go", "Rust", "C++", "React", "Next.js", "Node.js", "Vue", "Svelte", "PostgreSQL", "MongoDB", "Redis", "AWS", "GCP", "Kubernetes", "Docker", "GraphQL", "REST", "System Design", "DSA", "Machine Learning", "NLP", "Computer Vision"];
 const DOMAINS = ["Frontend", "Backend", "Full-stack", "Mobile", "DevOps", "ML/AI", "Data", "Systems", "Security"];
-const TIMESLOTS = ["Weekdays · Morning", "Weekdays · Afternoon", "Weekdays · Evening", "Weekends · Morning", "Weekends · Afternoon", "Weekends · Evening"];
-const QUALIFICATIONS = ["High school", "Diploma", "B.Tech / B.E.", "B.Sc / BCA", "M.Tech / M.E.", "M.Sc / MCA", "MBA", "PhD", "Self-taught"];
+const LANGUAGES = ["English", "Hindi", "Tamil", "Telugu", "Bengali", "Marathi", "Kannada", "Spanish", "French", "Mandarin"];
+const QUALIFICATIONS = ["High School", "Diploma", "ITI", "Undergraduate (B.Tech/B.E.)", "BCA", "B.Sc", "B.Com", "BA", "M.Tech", "MCA", "M.Sc", "MBA", "PhD", "Working Professional", "Self-Taught", "Career Switcher", "Bootcamp Graduate", "Other"];
 const EXP = ["Student", "Fresher (0–1 yr)", "1–3 yrs", "3–5 yrs", "5+ yrs"];
+
+const MIN_SKILLS = 2;
+const MAX_SKILLS = 12;
+const MIN_DOMAINS = 2;
+const MAX_DOMAINS = 4;
+const MIN_AGE = 16;
+const MAX_AGE = 80;
+const MIN_GRAD_YEAR = 1950;
+const maxGradYear = () => new Date().getFullYear() + 8;
+
+// Field-level validators shared by the UI (min/max hints) and the step guards.
+// Return an error string, or null when valid.
+const validateDob = (value) => {
+  // A native date input yields YYYY-MM-DD; reject anything else, impossible
+  // calendar dates ("12/31/56789" → 56789-12-31), future dates, and ages
+  // outside 16–80.
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value || "");
+  if (!m) return "Enter a valid date of birth";
+  const y = +m[1], mo = +m[2], da = +m[3];
+  const dt = new Date(y, mo - 1, da);
+  if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== da) {
+    return "Enter a valid calendar date";
+  }
+  const now = new Date();
+  const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  if (dt > todayMidnight) return "Date of birth can't be in the future";
+  let age = now.getFullYear() - y;
+  if (now.getMonth() < mo - 1 || (now.getMonth() === mo - 1 && now.getDate() < da)) age--;
+  if (age < MIN_AGE) return `You must be at least ${MIN_AGE} years old`;
+  if (age > MAX_AGE) return `Age can't be more than ${MAX_AGE} years`;
+  return null;
+};
+
+const validateGradYear = (value) => {
+  const gy = String(value ?? "").trim();
+  if (!/^\d{4}$/.test(gy)) return "Graduation year must be a 4-digit year";
+  const n = Number(gy);
+  if (n < MIN_GRAD_YEAR || n > maxGradYear()) {
+    return `Graduation year must be between ${MIN_GRAD_YEAR} and ${maxGradYear()}`;
+  }
+  return null;
+};
+
+const validateCgpa = (raw) => {
+  let v = String(raw ?? "").trim();
+  const isPercent = v.endsWith("%");
+  if (isPercent) v = v.slice(0, -1).trim();
+  // Digits with at most one decimal point — no letters, symbols or extra dots.
+  if (!/^\d+(\.\d+)?$/.test(v)) return "Enter a valid CGPA (0–10) or percentage (0–100)";
+  const num = Number(v);
+  if (Number.isNaN(num) || num < 0) return "CGPA / percentage can't be negative";
+  if (isPercent || num > 10) {
+    if (num > 100) return "Percentage can't be more than 100";
+    return null; // valid percentage 0–100
+  }
+  return null; // valid CGPA 0–10
+};
+
+const validatePhone = (value) => {
+  const p = String(value ?? "").trim();
+  if (!p) return null; // optional
+  if (!/^\d{10}$/.test(p)) return "Mobile number must be exactly 10 digits (numbers only)";
+  return null;
+};
+
+// Bounds for the native date picker so the calendar itself steers users into
+// the valid 16–80 window (manual typing is still validated in validateDob).
+const dobMax = () => { const d = new Date(); d.setFullYear(d.getFullYear() - MIN_AGE); return d.toISOString().slice(0, 10); };
+const dobMin = () => { const d = new Date(); d.setFullYear(d.getFullYear() - MAX_AGE); return d.toISOString().slice(0, 10); };
 
 // ─── Avatar upload helper ─────────────────────────────────────────────────────
 const AvatarUpload = ({ value, onChange }) => {
   const inputRef = useRef(null);
   return (
     <div className="flex flex-col gap-1.5">
-      <label className="eyebrow text-ink-3">Avatar <span className="text-danger">*</span></label>
+      <label className="eyebrow text-ink-3">Avatar <span className="text-ink-4">(optional)</span></label>
       <div className="flex items-center gap-4">
         {value ? (
           <img src={value} alt="Avatar" className="h-16 w-16 rounded-full object-cover border border-line" />
@@ -65,7 +134,7 @@ const AvatarUpload = ({ value, onChange }) => {
           </button>
         )}
       </div>
-      <p className="text-[11.5px] text-ink-3">JPG, PNG or WebP · Max 5 MB · Will be shown on your profile</p>
+      <p className="text-[11.5px] text-ink-3">JPG, PNG or WebP · Max 5 MB · Optional — we'll use your initials if you skip it</p>
     </div>
   );
 };
@@ -94,10 +163,10 @@ const SkillsSelect = ({ value = [], onChange, skillPool, onAddCustomSkill }) => 
 
   const toggle = (skill) => {
     if (value.includes(skill)) onChange(value.filter((s) => s !== skill));
-    else if (value.length < 12) onChange([...value, skill]);
+    else if (value.length < MAX_SKILLS) onChange([...value, skill]);
   };
 
-  const minMet = value.length >= 5;
+  const minMet = value.length >= MIN_SKILLS;
 
   return (
     <div className="flex flex-col gap-4">
@@ -106,13 +175,13 @@ const SkillsSelect = ({ value = [], onChange, skillPool, onAddCustomSkill }) => 
           Skills you have <span className="text-danger">*</span>
         </label>
         <span className={`eyebrow ${minMet ? "text-success" : "text-danger"}`}>
-          {value.length}/12 {!minMet && `· need ${5 - value.length} more`}
+          {value.length}/{MAX_SKILLS} {!minMet && `· need ${MIN_SKILLS - value.length} more`}
         </span>
       </div>
 
       {/* Hint */}
       <p className="text-[12px] text-ink-3 -mt-1">
-        Select at least 5 skills. Interviews will be calibrated to these.
+        Select at least {MIN_SKILLS} skills. Interviews will be calibrated to these.
       </p>
 
       {/* Chip grid */}
@@ -166,8 +235,8 @@ const Step1 = ({ data, update }) => (
         <Input label="Password * (min 8 chars)" type="password" placeholder="••••••••" value={data.password || ""} onChange={(e) => update({ password: e.target.value })} />
       </>
     )}
-    <Input label="Phone (optional)" placeholder="+91 ..." value={data.phone || ""} onChange={(e) => update({ phone: e.target.value })} />
-    <Input label="Date of birth *" type="date" value={data.dob || ""} onChange={(e) => update({ dob: e.target.value })} />
+    <Input label="Phone (optional)" placeholder="9876543210" inputMode="numeric" maxLength={10} value={data.phone || ""} onChange={(e) => update({ phone: e.target.value })} />
+    <Input label="Date of birth *" type="date" min={dobMin()} max={dobMax()} value={data.dob || ""} onChange={(e) => update({ dob: e.target.value })} />
     <AvatarUpload
       value={data.avatarUrl}
       onChange={(v) => update(v)}
@@ -180,8 +249,8 @@ const Step2 = ({ data, update }) => (
     <div className="lg:col-span-2"><ChipSingle label="Highest qualification *" options={QUALIFICATIONS} value={data.qualification} onChange={(v) => update({ qualification: v })} /></div>
     <Input label="College / institution *" placeholder="IIT Bombay" value={data.college || ""} onChange={(e) => update({ college: e.target.value })} />
     <Input label="Degree *" placeholder="B.Tech CSE" value={data.degree || ""} onChange={(e) => update({ degree: e.target.value })} />
-    <Input label="Graduation year *" type="number" placeholder="2025" value={data.gradYear || ""} onChange={(e) => update({ gradYear: e.target.value })} />
-    <Input label="CGPA / Percentage (optional)" placeholder="8.6 / 86%" value={data.cgpa || ""} onChange={(e) => update({ cgpa: e.target.value })} />
+    <Input label="Graduation year *" type="number" min={MIN_GRAD_YEAR} max={maxGradYear()} placeholder="2025" value={data.gradYear || ""} onChange={(e) => update({ gradYear: e.target.value })} />
+    <Input label="CGPA / Percentage (optional)" placeholder="8.6 or 86%" value={data.cgpa || ""} onChange={(e) => update({ cgpa: e.target.value })} />
     <div className="lg:col-span-2"><ChipSingle label="Experience level *" options={EXP} value={data.experience} onChange={(v) => update({ experience: v })} /></div>
   </div>
 );
@@ -189,8 +258,24 @@ const Step2 = ({ data, update }) => (
 const Step3 = ({ data, update }) => {
   const [skillPool, setSkillPool] = useState(BASE_SKILLS);
 
+  // Load the shared, persistent skill catalog so custom skills added by earlier
+  // users appear as suggestions. Public endpoint — works before the new user
+  // has signed up. Falls back to the built-in list on any error.
+  useEffect(() => {
+    let cancelled = false;
+    api.get("/api/public/skills")
+      .then((list) => {
+        if (cancelled || !Array.isArray(list)) return;
+        const seen = new Set(BASE_SKILLS.map((s) => s.toLowerCase()));
+        const extra = list.filter((s) => s && !seen.has(String(s).toLowerCase()));
+        if (extra.length) setSkillPool([...BASE_SKILLS, ...extra]);
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
+
   const handleAddCustomSkill = (skill) => {
-    setSkillPool((prev) => [...prev, skill]);
+    setSkillPool((prev) => (prev.includes(skill) ? prev : [...prev, skill]));
   };
 
   return (
@@ -206,8 +291,14 @@ const Step3 = ({ data, update }) => {
         options={DOMAINS}
         value={data.domains || []}
         onChange={(v) => update({ domains: v })}
-        max={4}
-        hint="Pick up to 4 domains"
+        max={MAX_DOMAINS}
+        hint={`Pick ${MIN_DOMAINS}–${MAX_DOMAINS} domains`}
+      />
+      <ChipMultiSelect
+        label="Languages you speak *"
+        options={LANGUAGES}
+        value={data.languages || []}
+        onChange={(v) => update({ languages: v })}
       />
     </div>
   );
@@ -230,27 +321,6 @@ const Step4 = ({ data, update }) => (
   </div>
 );
 
-const Step5 = ({ data, update }) => (
-  <div className="flex flex-col gap-8">
-    <ChipMultiSelect
-      label="When can you practice? *"
-      options={TIMESLOTS}
-      value={data.timeslots || []}
-      onChange={(v) => update({ timeslots: v })}
-      hint="Pick at least one slot"
-    />
-    <Textarea
-      label="Career goals *"
-      rows={5}
-      placeholder="What role and company are you targeting? What's your timeline?"
-      value={data.goals || ""}
-      onChange={(e) => update({ goals: e.target.value })}
-      hint={`${(data.goals || "").length} / 500`}
-      maxLength={500}
-    />
-  </div>
-);
-
 const Step6 = ({ data, update }) => (
   <FileDropzone file={data.resume} onChange={(f) => update({ resume: f })} />
 );
@@ -265,12 +335,6 @@ const Step7 = ({ data, update }) => (
       onChange={(e) => update({ bio: e.target.value })}
       hint={`${(data.bio || "").length} / 500`}
       maxLength={500}
-    />
-    <ChipMultiSelect
-      label="Languages you speak *"
-      options={["English", "Hindi", "Tamil", "Telugu", "Bengali", "Marathi", "Kannada", "Spanish", "French", "Mandarin"]}
-      value={data.languages || []}
-      onChange={(v) => update({ languages: v })}
     />
 
     <div className="rounded-2xl border border-line bg-bg-tinted/50 p-6">
@@ -297,7 +361,7 @@ const Step7 = ({ data, update }) => (
 );
 
 const computeCompleteness = (d) => {
-  const checks = [d.name, d.city, d.email, d.dob, d.avatarUrl, d.qualification, d.college, d.degree, d.gradYear, d.experience, (d.skills || []).length >= 5, (d.domains || []).length >= 1, d.linkedin, (d.timeslots || []).length >= 1, d.goals, d.resume, d.bio, (d.languages || []).length >= 1];
+  const checks = [d.name, d.city, d.email, d.dob, d.qualification, d.college, d.degree, d.gradYear, d.experience, (d.skills || []).length >= MIN_SKILLS, (d.domains || []).length >= MIN_DOMAINS, (d.languages || []).length >= 1, d.linkedin, d.resume, d.bio];
   const done = checks.filter(Boolean).length;
   return Math.round((done / checks.length) * 100);
 };
@@ -313,8 +377,13 @@ const validateStep1 = (d) => {
     if (!d.password) errs.push("Password is required");
     else if (d.password.length < 8) errs.push("Password must be at least 8 characters");
   }
+  // Date of birth: required, and must be a real, non-future date within 16–80.
   if (!d.dob) errs.push("Date of birth is required");
-  if (!d.avatarUrl) errs.push("Please upload a profile photo");
+  else { const e = validateDob(d.dob); if (e) errs.push(e); }
+  // Phone is optional; when present it must be exactly 10 digits.
+  const phoneErr = validatePhone(d.phone);
+  if (phoneErr) errs.push(phoneErr);
+  // Avatar is optional — a default is generated from initials if skipped.
   return errs;
 };
 
@@ -324,14 +393,19 @@ const validateStep2 = (d) => {
   if (!d.college?.trim()) errs.push("College / institution is required");
   if (!d.degree?.trim()) errs.push("Degree is required");
   if (!d.gradYear) errs.push("Graduation year is required");
+  else { const e = validateGradYear(d.gradYear); if (e) errs.push(e); }
+  // CGPA / percentage is optional; validate the format/range when present.
+  const cgpaErr = validateCgpa(d.cgpa);
+  if (d.cgpa && String(d.cgpa).trim() && cgpaErr) errs.push(cgpaErr);
   if (!d.experience) errs.push("Please select your experience level");
   return errs;
 };
 
 const validateStep3 = (d) => {
   const errs = [];
-  if (!d.skills || d.skills.length < 5) errs.push(`Select at least 5 skills (you've selected ${(d.skills || []).length})`);
-  if (!d.domains || d.domains.length < 1) errs.push("Select at least 1 domain you're targeting");
+  if (!d.skills || d.skills.length < MIN_SKILLS) errs.push(`Select at least ${MIN_SKILLS} skills (you've selected ${(d.skills || []).length})`);
+  if (!d.domains || d.domains.length < MIN_DOMAINS) errs.push(`Select at least ${MIN_DOMAINS} domains you're targeting`);
+  if (!d.languages || d.languages.length < 1) errs.push("Select at least one language");
   return errs;
 };
 
@@ -339,13 +413,6 @@ const validateStep4 = (d) => {
   const errs = [];
   if (!d.linkedin?.trim()) errs.push("LinkedIn URL is required");
   else if (!d.linkedin.includes("linkedin.com")) errs.push("Enter a valid LinkedIn URL (e.g. https://linkedin.com/in/...)");
-  return errs;
-};
-
-const validateStep5 = (d) => {
-  const errs = [];
-  if (!d.timeslots || d.timeslots.length < 1) errs.push("Select at least one practice time slot");
-  if (!d.goals?.trim()) errs.push("Career goals is required");
   return errs;
 };
 
@@ -359,7 +426,6 @@ const validateStep7 = (d) => {
   const errs = [];
   if (!d.bio?.trim()) errs.push("Short bio is required");
   else if (d.bio.trim().length < 30) errs.push("Bio should be at least 30 characters");
-  if (!d.languages || d.languages.length < 1) errs.push("Select at least one language");
   return errs;
 };
 
@@ -369,14 +435,13 @@ const STEPS = [
   { eyebrow: "02 · Education", title: "Where did you study?", subtitle: "Helps professionals tailor sessions to your background.", component: Step2, validate: validateStep2 },
   { eyebrow: "03 · Skills & domains", title: "What are you good at?", subtitle: "Pick honestly — interviews will be calibrated to these.", component: Step3, validate: validateStep3 },
   { eyebrow: "04 · Social profiles", title: "Show us where you live online.", subtitle: "We'll auto-pull your latest activity to suggest sessions.", component: Step4, validate: validateStep4 },
-  { eyebrow: "05 · Availability", title: "When do you practice?", subtitle: "And what are you trying to achieve?", component: Step5, validate: validateStep5 },
-  { eyebrow: "06 · Resume", title: "Upload your resume.", subtitle: "AI will read it and tailor every interview to your background.", component: Step6, validate: validateStep6 },
-  { eyebrow: "07 · Final", title: "One last polish.", subtitle: "Your bio shows up everywhere. Make it sound like you.", component: Step7, validate: validateStep7 },
+  { eyebrow: "05 · Resume", title: "Upload your resume.", subtitle: "AI will read it and tailor every interview to your background.", component: Step6, validate: validateStep6 },
+  { eyebrow: "06 · Final", title: "One last polish.", subtitle: "Your bio shows up everywhere. Make it sound like you.", component: Step7, validate: validateStep7 },
 ];
 
 export const DeveloperOnboarding = () => {
   const nav = useNavigate();
-  const { user, signup, refreshMe } = useAuth();
+  const { user, signup, login, refreshMe } = useAuth();
 
   const handleComplete = async (data) => {
     // Already-authenticated users (e.g. first-time Google sign-in) skip signup;
@@ -385,12 +450,30 @@ export const DeveloperOnboarding = () => {
       if (!data.email || !data.password) {
         throw new Error("Missing email/password — please complete step 1");
       }
-      await signup({
-        email: data.email,
-        password: data.password,
-        name: data.name || data.fullName || "Developer",
-        role: "DEVELOPER",
-      });
+      try {
+        await signup({
+          email: data.email,
+          password: data.password,
+          name: data.name || data.fullName || "Developer",
+          role: "DEVELOPER",
+        });
+      } catch (e) {
+        // The account may already exist because a previous submit was retried
+        // after a cold-start timeout (the request reached the server and
+        // created the account, but the response was lost). If these exact
+        // credentials authenticate, it's the same person resuming — log them in
+        // and finish onboarding. If they don't, the email genuinely belongs to
+        // someone else: surface the duplicate error.
+        if (e?.status === 409) {
+          try {
+            await login(data.email, data.password);
+          } catch {
+            throw new Error("Email already registered");
+          }
+        } else {
+          throw e;
+        }
+      }
     }
     persistRole("developer");
 
@@ -409,6 +492,11 @@ export const DeveloperOnboarding = () => {
       portfolioUrl: data.portfolio || data.site || undefined,
       skills: skillsArr.length ? skillsArr : undefined,
       languages: langsArr.length ? langsArr : undefined,
+      // Personal fields — now persisted on the developer profile.
+      dateOfBirth: data.dob || undefined,
+      phone: (data.phone && data.phone.trim()) ? data.phone.trim() : undefined,
+      graduationYear: data.gradYear ? Number(data.gradYear) : undefined,
+      cgpa: (data.cgpa && data.cgpa.trim()) ? data.cgpa.trim() : undefined,
     });
 
     // Optional uploads
@@ -429,7 +517,17 @@ export const DeveloperOnboarding = () => {
   };
 
   const initialData = user
-    ? { authed: true, name: user.name || "", email: user.email || "", avatarUrl: user.avatarUrl || undefined }
+    ? {
+        authed: true,
+        name: user.name || "",
+        email: user.email || "",
+        avatarUrl: user.avatarUrl || undefined,
+        // Prefill persisted personal fields when a signed-in user re-enters onboarding.
+        dob: user.developer?.dateOfBirth || "",
+        phone: user.developer?.phone || "",
+        gradYear: user.developer?.graduationYear ? String(user.developer.graduationYear) : "",
+        cgpa: user.developer?.cgpa || "",
+      }
     : {};
 
   return <Wizard steps={STEPS} role="Developer" initialData={initialData} onComplete={handleComplete} />;

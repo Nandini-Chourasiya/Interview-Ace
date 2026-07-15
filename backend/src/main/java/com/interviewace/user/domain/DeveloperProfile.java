@@ -35,6 +35,19 @@ public class DeveloperProfile extends BaseEntity {
     @Column(length = 40)
     private String domain;
 
+    // ── Onboarding personal fields (persisted; validated in UserService) ──
+    @Column(name = "date_of_birth")
+    private java.time.LocalDate dateOfBirth;
+
+    @Column(length = 10)
+    private String phone;
+
+    @Column(name = "graduation_year")
+    private Integer graduationYear;
+
+    @Column(length = 10)
+    private String cgpa;
+
     @Column(name = "resume_url", length = 500)
     private String resumeUrl;
 
@@ -84,6 +97,14 @@ public class DeveloperProfile extends BaseEntity {
     public void setCurrentLevel(String currentLevel) { this.currentLevel = currentLevel; }
     public String getDomain() { return domain; }
     public void setDomain(String domain) { this.domain = domain; }
+    public java.time.LocalDate getDateOfBirth() { return dateOfBirth; }
+    public void setDateOfBirth(java.time.LocalDate dateOfBirth) { this.dateOfBirth = dateOfBirth; }
+    public String getPhone() { return phone; }
+    public void setPhone(String phone) { this.phone = phone; }
+    public Integer getGraduationYear() { return graduationYear; }
+    public void setGraduationYear(Integer graduationYear) { this.graduationYear = graduationYear; }
+    public String getCgpa() { return cgpa; }
+    public void setCgpa(String cgpa) { this.cgpa = cgpa; }
     public String getResumeUrl() { return resumeUrl; }
     public void setResumeUrl(String resumeUrl) { this.resumeUrl = resumeUrl; }
     public String getLinkedinUrl() { return linkedinUrl; }

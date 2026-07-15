@@ -27,13 +27,16 @@ public class ProfessionalSearchService {
     private final UserRepository users;
     private final ProfessionalProfileRepository proProfiles;
     private final EntityManager em;
+    private final com.interviewace.presence.PresenceService presence;
 
     public ProfessionalSearchService(UserRepository users,
                                      ProfessionalProfileRepository proProfiles,
-                                     EntityManager em) {
+                                     EntityManager em,
+                                     com.interviewace.presence.PresenceService presence) {
         this.users = users;
         this.proProfiles = proProfiles;
         this.em = em;
+        this.presence = presence;
     }
 
     public Page<ProfessionalCardDto> search(String domain,
@@ -93,6 +96,7 @@ public class ProfessionalSearchService {
                 p.getExperienceYears(), p.getHourlyRatePaise(),
                 p.getRatingAvg(), p.getReviewCount(),
                 p.isVerified(), p.isAvailable(),
+                presence.isOnline(u.getId()),   // real-time presence, not a stored flag
                 p.getSkills(),
                 p.getResponseRatePct(), p.getAvgResponseMin()
             );

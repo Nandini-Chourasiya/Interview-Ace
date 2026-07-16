@@ -10,6 +10,16 @@ import { toast } from "@/components/ui/Toast";
 
 const PERIODS = ["This week", "This month", "Last 3 months", "All time"];
 
+// Settlement status → short display label
+const SETTLEMENT_LABEL = {
+  PENDING_ADMIN_APPROVAL: "pending",
+  APPROVED: "approved",
+  ON_HOLD: "on hold",
+  PAID: "paid",
+  NOT_ELIGIBLE: "not eligible",
+  FAILED: "rejected",
+};
+
 const paiseToRupees = (p) => Math.round((p || 0) / 100);
 
 const fmtDate = (iso) => {
@@ -35,8 +45,8 @@ export const Earnings = () => {
   const [period, setPeriod] = useState("This month");
   const { user: authUser } = useAuth();
 
-  const [summary, setSummary] = useState(null);   // EarningsDto
-  const [txns, setTxns] = useState([]);           // EarningTxnDto[]
+  const [summary, setSummary] = useState(null);   // EarningsDto (settlement-derived)
+  const [txns, setTxns] = useState([]);           // SettlementDto[] mapped to rows
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -44,46 +54,70 @@ export const Earnings = () => {
     setLoading(true);
     Promise.all([
       api.get("/api/payments/earnings").catch(() => null),
-      api.get("/api/payments/earnings/transactions?size=100").catch(() => ({ content: [] })),
-    ]).then(([sum, tx]) => {
+      api.get("/api/settlements/mine").catch(() => []),
+    ]).then(([sum, settlements]) => {
       if (cancelled) return;
       setSummary(sum);
-      setTxns(tx?.content || []);
+      // Settlement rows: earnings exist only after the session completed with
+      // verified attendance; "paid" means the admin recorded the transfer (UTR).
+      setTxns((settlements || []).map((s) => ({
+        id: s.id,
+        date: s.createdAt,
+        developerName: s.developerName,
+        domain: s.domain || "Session",
+        durationMin: s.durationMin,
+        grossPaise: s.grossPaise,
+        commissionPaise: s.commissionPaise,
+        netPaise: s.netPaise,
+        status: SETTLEMENT_LABEL[s.status] || s.status.toLowerCase(),
+        rawStatus: s.status,
+        utr: s.utr,
+        paidAt: s.paidAt,
+      })));
       setLoading(false);
     });
     return () => { cancelled = true; };
   }, []);
 
-  // Filter transactions by selected period
+  // Filter settlements by selected period
   const filtered = useMemo(() => {
     const start = periodStart(period);
     return txns.filter((t) => !t.date || new Date(t.date) >= start);
   }, [txns, period]);
 
-  const totalGross = filtered.reduce((s, t) => s + paiseToRupees(t.amountPaise), 0);
-  const paid = filtered.filter((t) => t.status === "paid").reduce((s, t) => s + paiseToRupees(t.amountPaise), 0);
-  const pending = filtered.filter((t) => t.status === "pending").reduce((s, t) => s + paiseToRupees(t.amountPaise), 0);
-  const sessionCount = filtered.length;
+  const EARNED = ["PENDING_ADMIN_APPROVAL", "APPROVED", "ON_HOLD", "PAID"];
+  const earnedRows = filtered.filter((t) => EARNED.includes(t.rawStatus));
+  const totalGross = earnedRows.reduce((s, t) => s + paiseToRupees(t.netPaise), 0); // net — after commission
+  const commissionTotal = earnedRows.reduce((s, t) => s + paiseToRupees(t.commissionPaise), 0);
+  const paid = filtered.filter((t) => t.rawStatus === "PAID").reduce((s, t) => s + paiseToRupees(t.netPaise), 0);
+  const pending = filtered.filter((t) => ["PENDING_ADMIN_APPROVAL", "APPROVED", "ON_HOLD"].includes(t.rawStatus))
+    .reduce((s, t) => s + paiseToRupees(t.netPaise), 0);
+  const sessionCount = earnedRows.length;
   const avgPerSession = sessionCount ? Math.round(totalGross / sessionCount) : 0;
   const totalMinutes = filtered.reduce((s, t) => s + (t.durationMin || 0), 0);
   const hoursWorked = (totalMinutes / 60).toFixed(1);
 
-  // Build a sparkline from the last ~12 transactions (oldest→newest cumulative)
+  // Build a sparkline from the last ~12 settlements (oldest→newest cumulative net)
   const spark = useMemo(() => {
-    if (filtered.length === 0) return [0, 0];
-    const sorted = [...filtered].sort((a, b) => new Date(a.date) - new Date(b.date));
+    if (earnedRows.length === 0) return [0, 0];
+    const sorted = [...earnedRows].sort((a, b) => new Date(a.date) - new Date(b.date));
     let run = 0;
-    return sorted.slice(-12).map((t) => (run += paiseToRupees(t.amountPaise)));
+    return sorted.slice(-12).map((t) => (run += paiseToRupees(t.netPaise)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filtered]);
 
-  const upi = authUser?.professional?.upiId || authUser?.professional?.razorpayAccountId || "Add a payout method in Settings";
+  const pro = authUser?.professional;
+  const payoutLabel = pro?.preferredPayoutMethod === "BANK" && pro?.bankAccountNumber
+    ? `Bank ••••${pro.bankAccountNumber.slice(-4)}`
+    : (pro?.upiId ? `UPI · ${pro.upiId}` : "Add a payout method in Settings");
 
   const exportCsv = () => {
-    if (filtered.length === 0) { toast.info("No transactions to export."); return; }
-    const header = ["Date", "Developer", "Domain", "Duration (min)", "Amount (₹)", "Status"];
+    if (filtered.length === 0) { toast.info("No settlements to export."); return; }
+    const header = ["Date", "Developer", "Domain", "Duration (min)", "Gross (₹)", "Commission (₹)", "Net (₹)", "Status", "UTR", "Paid at"];
     const rows = filtered.map((t) => [
       fmtDate(t.date), t.developerName, t.domain, t.durationMin ?? "",
-      paiseToRupees(t.amountPaise), t.status,
+      paiseToRupees(t.grossPaise), paiseToRupees(t.commissionPaise), paiseToRupees(t.netPaise),
+      t.status, t.utr || "", t.paidAt ? fmtDate(t.paidAt) : "",
     ]);
     const csv = [header, ...rows]
       .map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(","))
@@ -99,7 +133,7 @@ export const Earnings = () => {
   };
 
   return (
-    <AppShell role="professional" title="Earnings" subtitle="Razorpay handles payouts. We don't take a cut.">
+    <AppShell role="professional" title="Earnings" subtitle="Settlements are verified after each session and paid out manually.">
       {/* Period filter */}
       <div className="mb-6 flex items-center gap-1">
         {PERIODS.map((p) => (
@@ -110,7 +144,7 @@ export const Earnings = () => {
       {/* Stat cards */}
       <section className="grid grid-cols-1 gap-4 lg:grid-cols-4">
         <div className="lg:col-span-2 rounded-3xl border border-line bg-ink p-7 text-bg">
-          <p className="eyebrow opacity-60">Total earned · {period}</p>
+          <p className="eyebrow opacity-60">Net earned · {period}</p>
           <p className="display-xl mt-3 text-[44px] leading-none tabular-nums">₹{totalGross.toLocaleString()}</p>
           {summary && summary.lastMonthPaise > 0 && (
             <p className="mt-2 eyebrow text-success">
@@ -127,8 +161,8 @@ export const Earnings = () => {
       {/* Quick metrics */}
       <section className="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
         <Mini label="Sessions" value={String(sessionCount)} sub={`in ${period.toLowerCase()}`} />
-        <Mini label="Avg / session" value={`₹${avgPerSession.toLocaleString()}`} sub="gross per booking" />
-        <Mini label="Hours worked" value={hoursWorked} sub={`${sessionCount} sessions`} />
+        <Mini label="Avg / session" value={`₹${avgPerSession.toLocaleString()}`} sub="net per booking" />
+        <Mini label="Platform commission" value={`₹${commissionTotal.toLocaleString()}`} sub={summary?.grossPaise ? `of ₹${paiseToRupees(summary.grossPaise).toLocaleString()} gross` : "deducted before payout"} />
         <Mini label="Lifetime sessions" value={summary ? String(summary.totalSessions ?? 0) : "0"} sub="all time" />
       </section>
 
@@ -151,25 +185,32 @@ export const Earnings = () => {
           </div>
         ) : (
           <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-bg-elevated">
-            <li className="grid grid-cols-[80px_1fr_120px_80px_80px] items-center gap-4 px-5 py-3">
+            <li className="grid grid-cols-[80px_1fr_80px_80px_100px] items-center gap-4 px-5 py-3">
               <span className="eyebrow text-ink-3">Date</span>
               <span className="eyebrow text-ink-3">Developer · Domain</span>
-              <span className="eyebrow text-ink-3 hidden lg:block">Duration</span>
-              <span className="eyebrow text-ink-3 text-right">Amount</span>
+              <span className="eyebrow text-ink-3 text-right hidden lg:block">Gross</span>
+              <span className="eyebrow text-ink-3 text-right">Net</span>
               <span className="eyebrow text-ink-3 text-right">Status</span>
             </li>
             {filtered.map((t) => (
-              <li key={t.paymentId} className="grid grid-cols-[80px_1fr_120px_80px_80px] items-center gap-4 px-5 py-4 hover:bg-bg-tinted/40 transition-colors">
+              <li key={t.id} className="grid grid-cols-[80px_1fr_80px_80px_100px] items-center gap-4 px-5 py-4 hover:bg-bg-tinted/40 transition-colors">
                 <span className="text-[12.5px] text-ink-3">{fmtDate(t.date)}</span>
                 <div className="min-w-0">
                   <p className="truncate text-[13.5px] text-ink">{t.developerName}</p>
-                  <p className="truncate eyebrow text-ink-4">{t.domain}</p>
+                  <p className="truncate eyebrow text-ink-4">{t.domain}{t.durationMin ? ` · ${t.durationMin} min` : ""}</p>
                 </div>
-                <span className="hidden lg:block text-[12.5px] text-ink-2">{t.durationMin ? `${t.durationMin} min` : "—"}</span>
-                <span className="font-mono text-[13px] text-ink text-right tabular-nums">₹{paiseToRupees(t.amountPaise).toLocaleString()}</span>
-                <span className={cn("text-right eyebrow", t.status === "paid" ? "text-success" : "text-warning")}>
-                  {t.status}
-                </span>
+                <span className="hidden lg:block font-mono text-[12px] text-ink-3 text-right tabular-nums">₹{paiseToRupees(t.grossPaise).toLocaleString()}</span>
+                <span className="font-mono text-[13px] text-ink text-right tabular-nums">₹{paiseToRupees(t.netPaise).toLocaleString()}</span>
+                <div className="text-right">
+                  <span className={cn("eyebrow",
+                    t.rawStatus === "PAID" ? "text-success"
+                    : t.rawStatus === "ON_HOLD" ? "text-danger"
+                    : ["NOT_ELIGIBLE", "FAILED"].includes(t.rawStatus) ? "text-ink-4"
+                    : "text-warning")}>
+                    {t.status}
+                  </span>
+                  {t.utr && <p className="eyebrow text-ink-4 text-[9px] truncate" title={`UTR ${t.utr}`}>UTR {t.utr}</p>}
+                </div>
               </li>
             ))}
           </ul>
@@ -180,16 +221,20 @@ export const Earnings = () => {
       <section className="mt-12">
         <div className="mb-4 flex items-end justify-between">
           <div>
-            <p className="eyebrow text-ink-3">Razorpay payouts</p>
+            <p className="eyebrow text-ink-3">Payouts</p>
             <h3 className="display text-[22px] mt-1">Settlement</h3>
           </div>
-          <MetaTag>UPI · {upi}</MetaTag>
+          <MetaTag>{payoutLabel}</MetaTag>
         </div>
         <div className="rounded-2xl border border-line bg-bg-elevated p-5">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
-              <p className="text-[13.5px] text-ink">Next payout</p>
-              <p className="mt-1 eyebrow text-ink-4">Razorpay settles to your UPI every Monday</p>
+              <p className="text-[13.5px] text-ink">Pending payout</p>
+              <p className="mt-1 eyebrow text-ink-4">
+                {pro?.payoutVerified
+                  ? "Transferred to your verified payout method after admin approval"
+                  : "Add & verify a payout method in Settings to receive transfers"}
+              </p>
             </div>
             <p className="font-mono text-[16px] text-ink tabular-nums">₹{pending.toLocaleString()}</p>
             <MetaTag className={pending > 0 ? "text-warning" : "text-ink-4"}>

@@ -111,8 +111,15 @@ export const Settings = () => {
   const [resumeUploading, setResumeUploading] = useState(false);
   const resumeInputRef = useRef(null);
 
-  // ── Payout details (professional) ───────────────────────────────────────────
-  const [payoutId, setPayoutId] = useState(authUser?.professional?.razorpayAccountId || "");
+  // ── Payout details (professional) — UPI or bank, verified by an admin ──────
+  const payoutFromUser = (u) => ({
+    preferredPayoutMethod: u?.professional?.preferredPayoutMethod || "UPI",
+    upiId: u?.professional?.upiId || "",
+    bankAccountNumber: u?.professional?.bankAccountNumber || "",
+    bankIfsc: u?.professional?.bankIfsc || "",
+    accountHolderName: u?.professional?.accountHolderName || "",
+  });
+  const [payout, setPayout] = useState(() => payoutFromUser(authUser));
   const [editingPayout, setEditingPayout] = useState(false);
   const [payoutSaving, setPayoutSaving] = useState(false);
 
@@ -150,7 +157,7 @@ export const Settings = () => {
     setGithub(links?.githubUrl || "");
     setPortfolio(links?.portfolioUrl || "");
     setResumeUrl(authUser.developer?.resumeUrl || null);
-    setPayoutId(authUser.professional?.razorpayAccountId || "");
+    setPayout(payoutFromUser(authUser));
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authUser?.id]);
 
@@ -227,12 +234,26 @@ export const Settings = () => {
 
   // ── Payout details (professional) ───────────────────────────────────────────
   const savePayout = async () => {
+    if (payout.preferredPayoutMethod === "UPI" && !payout.upiId.trim()) {
+      toast.error("Enter your UPI ID."); return;
+    }
+    if (payout.preferredPayoutMethod === "BANK"
+        && (!payout.accountHolderName.trim() || !payout.bankAccountNumber.trim() || !payout.bankIfsc.trim())) {
+      toast.error("Fill in account holder, account number and IFSC."); return;
+    }
     setPayoutSaving(true);
     try {
-      await api.put("/api/me/profile", { razorpayAccountId: payoutId.trim() });
+      // Changing details resets admin verification server-side.
+      await api.put("/api/me/profile", {
+        preferredPayoutMethod: payout.preferredPayoutMethod,
+        upiId: payout.upiId.trim(),
+        bankAccountNumber: payout.bankAccountNumber.trim(),
+        bankIfsc: payout.bankIfsc.trim(),
+        accountHolderName: payout.accountHolderName.trim(),
+      });
       await refreshMe();
       setEditingPayout(false);
-      toast.success("Payout details saved.");
+      toast.success("Payout details saved — pending admin verification.");
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : "Couldn't save payout details.");
     } finally {
@@ -588,20 +609,53 @@ export const Settings = () => {
               <Block title="Payment method" desc={isPro ? "Where your earnings get paid out." : "Used to pay professionals."}>
                 {isPro ? (
                   <div className="rounded-xl border border-line bg-bg-elevated p-4">
-                    <p className="text-[13.5px] text-ink">Razorpay payout · UPI / account ref</p>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-[13.5px] text-ink">Payout destination · settlements are transferred here</p>
+                      <span className={`pill px-2 py-0.5 eyebrow ${authUser?.professional?.payoutVerified ? "bg-brand-emerald/15 text-brand-emerald" : "bg-warning/15 text-warning"}`}>
+                        {authUser?.professional?.payoutVerified ? "Verified" : "Pending verification"}
+                      </span>
+                    </div>
                     {editingPayout ? (
-                      <div className="mt-2 flex items-center gap-2">
-                        <div className="flex-1">
-                          <Input value={payoutId} onChange={(e) => setPayoutId(e.target.value)} placeholder="you@upi or account ref" />
+                      <div className="mt-3 flex flex-col gap-3">
+                        <div className="flex gap-1.5">
+                          {["UPI", "BANK"].map((m) => (
+                            <button key={m} type="button"
+                              onClick={() => setPayout((f) => ({ ...f, preferredPayoutMethod: m }))}
+                              className={`pill px-3 py-1 text-[12px] transition-colors ${payout.preferredPayoutMethod === m ? "bg-ink text-bg" : "bg-bg-tinted text-ink-2 hover:text-ink"}`}>
+                              {m === "UPI" ? "UPI" : "Bank account"}
+                            </button>
+                          ))}
                         </div>
-                        <Button size="sm" disabled={payoutSaving} onClick={savePayout}>{payoutSaving ? "Saving…" : "Save"}</Button>
-                        <Button variant="ghost" size="sm" onClick={() => { setEditingPayout(false); setPayoutId(authUser?.professional?.razorpayAccountId || ""); }}>Cancel</Button>
+                        {payout.preferredPayoutMethod === "UPI" ? (
+                          <Input label="UPI ID" value={payout.upiId} placeholder="you@upi"
+                            onChange={(e) => setPayout((f) => ({ ...f, upiId: e.target.value }))} />
+                        ) : (
+                          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                            <Input label="Account holder name" value={payout.accountHolderName} placeholder="As per bank records"
+                              onChange={(e) => setPayout((f) => ({ ...f, accountHolderName: e.target.value }))} />
+                            <Input label="Account number" value={payout.bankAccountNumber} inputMode="numeric" placeholder="XXXXXXXXXXXX"
+                              onChange={(e) => setPayout((f) => ({ ...f, bankAccountNumber: e.target.value }))} />
+                            <Input label="IFSC" value={payout.bankIfsc} placeholder="HDFC0001234"
+                              onChange={(e) => setPayout((f) => ({ ...f, bankIfsc: e.target.value }))} />
+                          </div>
+                        )}
+                        <div className="flex items-center gap-2">
+                          <Button size="sm" disabled={payoutSaving} onClick={savePayout}>{payoutSaving ? "Saving…" : "Save"}</Button>
+                          <Button variant="ghost" size="sm" onClick={() => { setEditingPayout(false); setPayout(payoutFromUser(authUser)); }}>Cancel</Button>
+                        </div>
+                        <p className="eyebrow text-ink-4">Changing details requires re-verification by an admin before payouts resume.</p>
                       </div>
                     ) : (
                       <>
-                        <p className="mt-1 eyebrow text-ink-3">{payoutId || "Not set — add a payout method"}</p>
+                        <p className="mt-1 eyebrow text-ink-3">
+                          {payout.preferredPayoutMethod === "BANK"
+                            ? (payout.bankAccountNumber
+                                ? `Bank · ${payout.accountHolderName || "—"} · ••••${payout.bankAccountNumber.slice(-4)} · ${payout.bankIfsc}`
+                                : "Not set — add a payout method")
+                            : (payout.upiId ? `UPI · ${payout.upiId}` : "Not set — add a payout method")}
+                        </p>
                         <Button variant="outline" size="sm" className="mt-3" onClick={() => setEditingPayout(true)}>
-                          {payoutId ? "Update payout details" : "Add payout details"}
+                          {(payout.upiId || payout.bankAccountNumber) ? "Update payout details" : "Add payout details"}
                         </Button>
                       </>
                     )}

@@ -228,7 +228,11 @@ export const Professionals = () => {
                       </div>
                       <p className="truncate text-[12.5px] text-ink-3">{p.headline}</p>
                       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-ink-2">
-                        <span className="inline-flex items-center gap-1"><Star /> {p.rating} <span className="text-ink-4">({p.reviews})</span></span>
+                        {p.reviews > 0 ? (
+                          <span className="inline-flex items-center gap-1"><Star /> {p.rating} <span className="text-ink-4">({p.reviews})</span></span>
+                        ) : (
+                          <span className="pill bg-brand-lime/15 px-2 py-0.5 text-[10.5px] font-medium" style={{ color: "#5a7a00" }}>New Professional</span>
+                        )}
                         <span>·</span>
                         <span>{p.experience}+ yrs</span>
                         <span>·</span>

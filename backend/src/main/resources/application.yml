@@ -70,6 +70,14 @@ interviewace:
   files:
     storage-root: ${FILES_ROOT:./data/files}
     public-base-url: ${FILES_PUBLIC_URL:http://localhost:8080/files}
+    # Private Supabase Storage bucket for verification documents. When set,
+    # documents are stored durably in Supabase (the bucket must be PRIVATE);
+    # unset → local private disk. Reads always go through the backend's
+    # authenticated download endpoint, never a public URL.
+    supabase:
+      url: ${SUPABASE_URL:}
+      service-key: ${SUPABASE_SERVICE_KEY:}
+      bucket: ${SUPABASE_BUCKET:interviewace-verification}
   ai:
     provider: ${AI_PROVIDER:anthropic}
     # Gemini is the production provider. When GEMINI_API_KEY is set the AI
@@ -101,7 +109,18 @@ interviewace:
       # claude-3-5-sonnet was retired in Oct 2025 and now 404s on every call.
       model: ${ANTHROPIC_MODEL:claude-opus-4-8}
       max-tokens: ${ANTHROPIC_MAX_TOKENS:4096}
+  verification:
+    # How long a professional verification stays valid before lapsing to EXPIRED.
+    expiry-days: ${VERIFICATION_EXPIRY_DAYS:730}
+    # Fallback shown as "estimated review time" until real decisions exist to average.
+    estimated-review-days: ${VERIFICATION_ESTIMATED_REVIEW_DAYS:2}
   payments:
+    # Platform cut applied to every professional-session settlement.
+    # Configurable — never hardcode this in code.
+    commission-percent: ${SETTLEMENT_COMMISSION_PERCENT:8.5}
+    # Attendance below this % of the booked duration sends the settlement to
+    # ON_HOLD for admin review instead of the normal approval queue.
+    min-attendance-percent: ${SETTLEMENT_MIN_ATTENDANCE_PERCENT:80}
     razorpay:
       key-id: ${RAZORPAY_KEY_ID:}
       key-secret: ${RAZORPAY_KEY_SECRET:}

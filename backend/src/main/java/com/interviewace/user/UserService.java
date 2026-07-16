@@ -21,15 +21,18 @@ public class UserService {
     private final DeveloperProfileRepository devProfiles;
     private final ProfessionalProfileRepository proProfiles;
     private final com.interviewace.skill.SkillService skills;
+    private final com.interviewace.verification.service.VerificationService verification;
 
     public UserService(UserRepository users,
                        DeveloperProfileRepository devProfiles,
                        ProfessionalProfileRepository proProfiles,
-                       com.interviewace.skill.SkillService skills) {
+                       com.interviewace.skill.SkillService skills,
+                       com.interviewace.verification.service.VerificationService verification) {
         this.users = users;
         this.devProfiles = devProfiles;
         this.proProfiles = proProfiles;
         this.skills = skills;
+        this.verification = verification;
     }
 
     @Transactional(readOnly = true)
@@ -60,7 +63,9 @@ public class UserService {
                     p.isVerified(), p.isAvailable(),
                     p.getLinkedinUrl(), p.getGithubUrl(), p.getPortfolioUrl(),
                     p.getRazorpayAccountId(),
-                    p.getSkills(), p.getLanguages()
+                    p.getSkills(), p.getLanguages(),
+                    p.getUpiId(), p.getBankAccountNumber(), p.getBankIfsc(),
+                    p.getAccountHolderName(), p.getPreferredPayoutMethod(), p.isPayoutVerified()
                 );
             }
         }
@@ -104,7 +109,13 @@ public class UserService {
             });
             if (req.headline() != null) p.setHeadline(req.headline());
             if (req.bio() != null) p.setBio(req.bio());
+            // A verified professional changing employers must not silently stay
+            // verified — the verification system pulls them back to review.
+            String oldCompany = p.getCompany();
+            boolean companyChanged = req.company() != null && !req.company().isBlank()
+                && !req.company().trim().equalsIgnoreCase(oldCompany == null ? "" : oldCompany.trim());
             if (req.company() != null) p.setCompany(req.company());
+            if (companyChanged) verification.onCompanyChanged(userId, oldCompany, req.company().trim());
             if (req.domain() != null) p.setDomain(req.domain());
             if (req.experienceYears() != null) p.setExperienceYears(req.experienceYears());
             if (req.hourlyRatePaise() != null) p.setHourlyRatePaise(req.hourlyRatePaise());
@@ -113,6 +124,29 @@ public class UserService {
             if (req.githubUrl() != null) p.setGithubUrl(req.githubUrl().trim());
             if (req.portfolioUrl() != null) p.setPortfolioUrl(req.portfolioUrl().trim());
             if (req.razorpayAccountId() != null) p.setRazorpayAccountId(req.razorpayAccountId().trim());
+            // Payout destination: any change invalidates the admin's verification
+            // so money is never sent to unreviewed details.
+            boolean payoutChanged = false;
+            if (req.upiId() != null) {
+                payoutChanged |= !req.upiId().trim().equals(nz(p.getUpiId()));
+                p.setUpiId(blankToNull(req.upiId()));
+            }
+            if (req.bankAccountNumber() != null) {
+                payoutChanged |= !req.bankAccountNumber().trim().equals(nz(p.getBankAccountNumber()));
+                p.setBankAccountNumber(blankToNull(req.bankAccountNumber()));
+            }
+            if (req.bankIfsc() != null) {
+                payoutChanged |= !req.bankIfsc().trim().toUpperCase().equals(nz(p.getBankIfsc()));
+                p.setBankIfsc(req.bankIfsc().isBlank() ? null : req.bankIfsc().trim().toUpperCase());
+            }
+            if (req.accountHolderName() != null) {
+                payoutChanged |= !req.accountHolderName().trim().equals(nz(p.getAccountHolderName()));
+                p.setAccountHolderName(blankToNull(req.accountHolderName()));
+            }
+            if (req.preferredPayoutMethod() != null && !req.preferredPayoutMethod().isBlank()) {
+                p.setPreferredPayoutMethod(req.preferredPayoutMethod().trim().toUpperCase());
+            }
+            if (payoutChanged) p.setPayoutVerified(false);
             if (req.skills() != null) p.setSkills(new HashSet<>(req.skills()));
             if (req.languages() != null) p.setLanguages(new HashSet<>(req.languages()));
             proProfiles.save(p);
@@ -162,6 +196,9 @@ public class UserService {
             }
         }
     }
+
+    private static String nz(String s) { return s == null ? "" : s; }
+    private static String blankToNull(String s) { return s == null || s.isBlank() ? null : s.trim(); }
 
     public String updateAvatarUrl(Long userId, String url) {
         User u = users.findById(userId).orElseThrow(() -> ApiException.notFound("User"));

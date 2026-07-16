@@ -23,6 +23,12 @@ public record UpdateProfileRequest(
     @Size(max = 300) String githubUrl,
     @Size(max = 300) String portfolioUrl,
     @Size(max = 100) String razorpayAccountId,
+    // ── Professional payout destination (phase-1 manual settlements) ──
+    @Size(max = 100) String upiId,
+    @Pattern(regexp = "^(\\d{6,30})?$", message = "Account number must be 6-30 digits") String bankAccountNumber,
+    @Pattern(regexp = "^([A-Za-z]{4}0[A-Za-z0-9]{6})?$", message = "Enter a valid IFSC (e.g. HDFC0001234)") String bankIfsc,
+    @Size(max = 120) String accountHolderName,
+    @Pattern(regexp = "^(UPI|BANK)?$", message = "Preferred payout method must be UPI or BANK") String preferredPayoutMethod,
     Set<@Size(max = 80) String> skills,
     Set<@Size(max = 40) String> languages,
     // ── Developer personal fields (exact ranges enforced in UserService) ──

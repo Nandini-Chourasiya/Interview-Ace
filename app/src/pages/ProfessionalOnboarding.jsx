@@ -233,6 +233,9 @@ const Step8 = ({ data, update }) => (
       <Input label="PAN number *" placeholder="ABCDE1234F" value={data.pan || ""} onChange={(e) => update({ pan: e.target.value })} />
       <Input label="Account number *" type="text" placeholder="..." value={data.accountNum || ""} onChange={(e) => update({ accountNum: e.target.value })} />
       <Input label="IFSC code *" placeholder="HDFC0001234" value={data.ifsc || ""} onChange={(e) => update({ ifsc: e.target.value })} />
+      <div className="lg:col-span-2">
+        <Input label="UPI ID (optional — used instead of the bank account when set)" placeholder="you@upi" value={data.upi || ""} onChange={(e) => update({ upi: e.target.value })} hint="Payout details are verified by an admin before any settlement is paid out." />
+      </div>
     </div>
     <div className="rounded-2xl border border-line bg-bg-tinted/50 p-5">
       <p className="eyebrow text-ink-3">Profile preview</p>
@@ -438,6 +441,12 @@ export const ProfessionalOnboarding = () => {
       portfolioUrl: data.site || undefined,
       skills: skillsArr.length ? skillsArr : undefined,
       languages: langsArr.length ? langsArr : undefined,
+      // Payout destination (step 8) — persisted for admin-verified manual settlements.
+      accountHolderName: data.payoutName || undefined,
+      bankAccountNumber: data.accountNum || undefined,
+      bankIfsc: data.ifsc || undefined,
+      upiId: (data.upi && data.upi.trim()) || undefined,
+      preferredPayoutMethod: data.upi && data.upi.trim() ? "UPI" : "BANK",
     });
 
     // Persist the weekly availability grid ("Mon-Morning": true) as real

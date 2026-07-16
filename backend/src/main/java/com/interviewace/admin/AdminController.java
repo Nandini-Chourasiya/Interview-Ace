@@ -25,11 +25,16 @@ public class AdminController {
         this.admin = admin;
     }
 
-    /** Approval queue. status = pending (default) | approved | all. */
+    /**
+     * Directory with verification filters + search.
+     *  status = pending (default) | verified | rejected | docs | suspended | expired | all
+     *  q      = name / company / email / LinkedIn
+     */
     @GetMapping("/professionals")
     public ResponseEntity<List<AdminProfessionalDto>> professionals(
-            @RequestParam(defaultValue = "pending") String status) {
-        return ResponseEntity.ok(admin.listProfessionals(status));
+            @RequestParam(defaultValue = "pending") String status,
+            @RequestParam(required = false) String q) {
+        return ResponseEntity.ok(admin.listProfessionals(status, q));
     }
 
     @PutMapping("/professionals/{id}/approve")
@@ -40,5 +45,13 @@ public class AdminController {
     @PutMapping("/professionals/{id}/revoke")
     public ResponseEntity<AdminProfessionalDto> revoke(@PathVariable Long id) {
         return ResponseEntity.ok(admin.revoke(id));
+    }
+
+    /** Mark the professional's payout details as reviewed (body: {"verified": true|false}). */
+    @PutMapping("/professionals/{id}/verify-payout")
+    public ResponseEntity<AdminProfessionalDto> verifyPayout(@PathVariable Long id,
+            @RequestBody(required = false) java.util.Map<String, Object> body) {
+        boolean verified = body == null || !Boolean.FALSE.equals(body.get("verified"));
+        return ResponseEntity.ok(admin.verifyPayout(id, verified));
     }
 }

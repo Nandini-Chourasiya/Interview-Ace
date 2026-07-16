@@ -46,6 +46,8 @@ public class PaymentService {
     private final NotificationService notifications;
     private final UserRepository users;
     private final Mailer mailer;
+    private final com.interviewace.settlement.SettlementRepository settlements;
+    private final com.interviewace.settlement.service.SettlementService settlementService;
 
     public PaymentService(PaymentRepository payments,
                           MockSessionRepository sessions,
@@ -54,7 +56,9 @@ public class PaymentService {
                           RazorpayProperties razorpayProps,
                           NotificationService notifications,
                           UserRepository users,
-                          Mailer mailer) {
+                          Mailer mailer,
+                          com.interviewace.settlement.SettlementRepository settlements,
+                          com.interviewace.settlement.service.SettlementService settlementService) {
         this.payments = payments;
         this.sessions = sessions;
         this.proProfiles = proProfiles;
@@ -63,6 +67,8 @@ public class PaymentService {
         this.notifications = notifications;
         this.users = users;
         this.mailer = mailer;
+        this.settlements = settlements;
+        this.settlementService = settlementService;
     }
 
     /** Developer initiates payment for a pro session. */
@@ -170,14 +176,56 @@ public class PaymentService {
         Payment p = opt.get();
         switch (event) {
             case "payment.captured", "order.paid" -> {
+                // Webhooks can arrive out of order — a capture confirmation must
+                // never overwrite a refund decision already taken on this payment.
+                if (p.getStatus() == PaymentStatus.REFUNDED || p.getStatus() == PaymentStatus.REFUND_PENDING) {
+                    log.info("Ignoring capture webhook for payment {} already in {} state", p.getId(), p.getStatus());
+                    return;
+                }
                 p.setStatus(PaymentStatus.SUCCESS);
                 p.setRazorpayPaymentId(paymentId);
+                payments.save(p);
+                // A late capture (session already over when the money arrived)
+                // must not orphan the funds — reconcile now.
+                reconcileLateCapture(p);
+                return;
             }
             case "payment.failed" -> p.setStatus(PaymentStatus.FAILED);
             case "refund.processed" -> p.setStatus(PaymentStatus.REFUNDED);
             default -> log.info("Ignoring webhook event: {}", event);
         }
         payments.save(p);
+    }
+
+    /**
+     * A capture webhook can land AFTER the session's lifecycle already moved on
+     * (client-side verify never happened — network drop, closed tab). Without
+     * this, the money would be captured but no settlement or refund would ever
+     * exist. Reconcile based on where the session ended up:
+     *  - COMPLETED             → create the settlement now (idempotent; the
+     *                            usual attendance rules decide its status —
+     *                            an unattended session becomes a refund)
+     *  - CANCELLED / ABANDONED → the session never happened: refund flow
+     *  - still scheduled/live  → nothing to do; the normal completion path
+     *                            will pick the payment up
+     */
+    private void reconcileLateCapture(Payment p) {
+        if (p.getSessionId() == null) return;
+        MockSession s = sessions.findById(p.getSessionId()).orElse(null);
+        if (s == null || s.getSessionType() != SessionType.PROFESSIONAL) return;
+        switch (s.getStatus()) {
+            case COMPLETED -> settlementService.onProfessionalSessionCompleted(s.getId());
+            case CANCELLED, ABANDONED -> {
+                p.setStatus(PaymentStatus.REFUND_PENDING);
+                payments.save(p);
+                notifications.notify(p.getPayerId(), NotificationType.SYSTEM,
+                    "Refund on the way",
+                    "Your payment for session #" + s.getId() + " was captured after the session was "
+                    + s.getStatus().name().toLowerCase() + " — a full refund is being processed.",
+                    "/sessions");
+            }
+            default -> { /* session still upcoming/in progress — normal flow applies */ }
+        }
     }
 
     @Transactional(readOnly = true)
@@ -194,17 +242,25 @@ public class PaymentService {
         Instant lastMonthStart = today.minusMonths(1).with(TemporalAdjusters.firstDayOfMonth())
             .atStartOfDay(ZoneOffset.UTC).toInstant();
 
-        long total = payments.sumAmountByPayeeAndStatus(professionalId, PaymentStatus.SUCCESS);
-        long thisMonth = payments.sumAmountByPayeeAndStatusBetween(
-            professionalId, PaymentStatus.SUCCESS, thisMonthStart, null);
-        long lastMonth = payments.sumAmountByPayeeAndStatusBetween(
-            professionalId, PaymentStatus.SUCCESS, lastMonthStart, thisMonthStart);
-        long count = payments.countByPayeeIdAndStatus(professionalId, PaymentStatus.SUCCESS);
+        // Escrow model: a captured payment is money HELD by the platform, not
+        // earnings. Earnings exist only as settlements (created when the session
+        // completed with verified attendance), and are net of commission.
+        var earned = com.interviewace.settlement.service.SettlementService.EARNED;
+        var unpaid = com.interviewace.settlement.service.SettlementService.UNPAID;
+        long totalNet = settlements.sumNetByProfessionalAndStatusIn(professionalId, earned);
+        long pendingNet = settlements.sumNetByProfessionalAndStatusIn(professionalId, unpaid);
+        long paidNet = settlements.sumNetByProfessionalAndStatusIn(
+            professionalId, java.util.Set.of(com.interviewace.settlement.domain.SettlementStatus.PAID));
+        long gross = settlements.sumGrossByProfessionalAndStatusIn(professionalId, earned);
+        long commission = settlements.sumCommissionByProfessionalAndStatusIn(professionalId, earned);
+        long thisMonth = settlements.sumNetByProfessionalAndStatusInBetween(
+            professionalId, earned, thisMonthStart, null);
+        long lastMonth = settlements.sumNetByProfessionalAndStatusInBetween(
+            professionalId, earned, lastMonthStart, thisMonthStart);
+        long count = settlements.countByProfessionalIdAndStatusIn(professionalId, earned);
 
-        // Pending payout = total earned minus amounts already paid out. No
-        // payout mechanism exists yet, so paid-out is always 0 and pending
-        // intentionally equals total — revisit when the payout table is wired in.
-        return new EarningsDto(total, total, thisMonth, lastMonth, (int) count);
+        return new EarningsDto(totalNet, pendingNet, thisMonth, lastMonth, (int) count,
+            gross, commission, paidNet);
     }
 
     /** Enriched transaction rows for the professional's earnings table. */

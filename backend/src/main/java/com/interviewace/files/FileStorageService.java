@@ -26,10 +26,14 @@ public class FileStorageService {
     private final com.cloudinary.Cloudinary cloudinary; // null unless CLOUDINARY_URL is set
 
     public FileStorageService(FileProperties props,
-                              org.springframework.beans.factory.ObjectProvider<com.cloudinary.Cloudinary> cloudinaryProvider) {
+                              org.springframework.beans.factory.ObjectProvider<com.cloudinary.Cloudinary> cloudinaryProvider,
+                              SupabaseStorageClient supabase) {
         this.props = props;
         this.cloudinary = cloudinaryProvider.getIfAvailable();
+        this.supabase = supabase;
     }
+
+    private final SupabaseStorageClient supabase;
 
     public String saveAvatar(Long userId, MultipartFile file) {
         validate(file, AVATAR_TYPES, MAX_AVATAR_BYTES, "avatar");
@@ -39,6 +43,87 @@ public class FileStorageService {
     public String saveResume(Long userId, MultipartFile file) {
         validate(file, RESUME_TYPES, MAX_RESUME_BYTES, "resume");
         return store("resumes", userId, file);
+    }
+
+    /* ── Private verification documents ──────────────────────────────────────
+       Everything under storageRoot is served publicly at /files/** — so
+       verification documents (IDs, salary slips…) are stored in a SIBLING
+       private root that no static handler maps. They are only ever streamed
+       through the authenticated download endpoint (owner or admin), and are
+       deliberately kept on local disk even when Cloudinary is configured,
+       because Cloudinary URLs are public. */
+
+    private static final List<String> VERIFICATION_TYPES =
+        List.of("application/pdf", "image/png", "image/jpeg", "image/webp");
+    private static final long MAX_VERIFICATION_BYTES = 10L * 1024 * 1024;
+
+    private Path privateRoot() {
+        Path publicRoot = Path.of(props.getStorageRoot()).toAbsolutePath().normalize();
+        return publicRoot.getParent() == null
+            ? publicRoot.resolveSibling("private")
+            : publicRoot.getParent().resolve("private");
+    }
+
+    /** Marker prefix for paths stored in the private Supabase bucket. */
+    private static final String SUPABASE_PREFIX = "sb:";
+
+    /**
+     * Saves to private storage; returns the stored path. Supabase (private
+     * bucket, durable) when configured — paths are prefixed "sb:" — otherwise
+     * the local private root.
+     */
+    public String saveVerificationDocument(Long userId, MultipartFile file) {
+        validate(file, VERIFICATION_TYPES, MAX_VERIFICATION_BYTES, "document");
+        String ext = extensionOf(file.getOriginalFilename());
+        String fileName = userId + "-" + UUID.randomUUID() + (ext.isEmpty() ? "" : "." + ext);
+        if (supabase.isConfigured()) {
+            try {
+                return SUPABASE_PREFIX + supabase.upload("verification/" + fileName,
+                    file.getBytes(), file.getContentType());
+            } catch (IOException e) {
+                throw new RuntimeException("Failed to read uploaded document", e);
+            }
+        }
+        try {
+            Path dir = privateRoot().resolve("verification");
+            Files.createDirectories(dir);
+            Files.copy(file.getInputStream(), dir.resolve(fileName), StandardCopyOption.REPLACE_EXISTING);
+            return "verification/" + fileName;
+        } catch (IOException e) {
+            throw new RuntimeException("Failed to store verification document", e);
+        }
+    }
+
+    /** Reads a private file previously saved by saveVerificationDocument. */
+    public byte[] readPrivateFile(String storedPath) {
+        if (storedPath.startsWith(SUPABASE_PREFIX)) {
+            return supabase.download(storedPath.substring(SUPABASE_PREFIX.length()));
+        }
+        try {
+            Path root = privateRoot();
+            Path target = root.resolve(storedPath).normalize();
+            if (!target.startsWith(root)) { // path traversal guard
+                throw ApiException.badRequest("Invalid file path");
+            }
+            return Files.readAllBytes(target);
+        } catch (IOException e) {
+            throw ApiException.notFound("Document file");
+        }
+    }
+
+    /** Best-effort removal of a private file (document deleted by its owner). */
+    public void deletePrivateFile(String storedPath) {
+        try {
+            if (storedPath.startsWith(SUPABASE_PREFIX)) {
+                supabase.delete(storedPath.substring(SUPABASE_PREFIX.length()));
+                return;
+            }
+            Path root = privateRoot();
+            Path target = root.resolve(storedPath).normalize();
+            if (target.startsWith(root)) Files.deleteIfExists(target);
+        } catch (IOException ignored) {
+            // best-effort: an orphaned file is harmless; the DB row is the truth
+        }
     }
 
     private void validate(MultipartFile file, List<String> allowedTypes, long maxBytes, String label) {

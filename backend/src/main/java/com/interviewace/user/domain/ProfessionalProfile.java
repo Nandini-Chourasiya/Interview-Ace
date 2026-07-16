@@ -53,11 +53,45 @@ public class ProfessionalProfile extends BaseEntity {
     @Column(nullable = false)
     private boolean verified = false;
 
+    // ── Rich verification lifecycle (verified stays the derived boolean gate:
+    //    verified == (verificationStatus == VERIFIED), kept in sync by
+    //    VerificationService) ──
+    @Enumerated(EnumType.STRING)
+    @Column(name = "verification_status", nullable = false, length = 40)
+    private com.interviewace.verification.domain.VerificationStatus verificationStatus =
+        com.interviewace.verification.domain.VerificationStatus.PENDING;
+
+    @Column(name = "verified_at")
+    private java.time.Instant verifiedAt;
+
+    @Column(name = "verification_expires_at")
+    private java.time.Instant verificationExpiresAt;
+
     @Column(nullable = false)
     private boolean available = true;
 
     @Column(name = "razorpay_account_id", length = 100)
     private String razorpayAccountId;
+
+    // ── Payout destination (phase-1 manual settlement). Visible only to the
+    //    professional themself and to admins; verified by an admin before use. ──
+    @Column(name = "upi_id", length = 100)
+    private String upiId;
+
+    @Column(name = "bank_account_number", length = 30)
+    private String bankAccountNumber;
+
+    @Column(name = "bank_ifsc", length = 15)
+    private String bankIfsc;
+
+    @Column(name = "account_holder_name", length = 120)
+    private String accountHolderName;
+
+    @Column(name = "preferred_payout_method", length = 10)
+    private String preferredPayoutMethod; // UPI | BANK
+
+    @Column(name = "payout_verified", nullable = false)
+    private boolean payoutVerified = false;
 
     @Column(name = "linkedin_url", length = 300)
     private String linkedinUrl;
@@ -104,6 +138,24 @@ public class ProfessionalProfile extends BaseEntity {
     public void setVerified(boolean verified) { this.verified = verified; }
     public boolean isAvailable() { return available; }
     public void setAvailable(boolean available) { this.available = available; }
+    public com.interviewace.verification.domain.VerificationStatus getVerificationStatus() { return verificationStatus; }
+    public void setVerificationStatus(com.interviewace.verification.domain.VerificationStatus verificationStatus) { this.verificationStatus = verificationStatus; }
+    public java.time.Instant getVerifiedAt() { return verifiedAt; }
+    public void setVerifiedAt(java.time.Instant verifiedAt) { this.verifiedAt = verifiedAt; }
+    public java.time.Instant getVerificationExpiresAt() { return verificationExpiresAt; }
+    public void setVerificationExpiresAt(java.time.Instant verificationExpiresAt) { this.verificationExpiresAt = verificationExpiresAt; }
+    public String getUpiId() { return upiId; }
+    public void setUpiId(String upiId) { this.upiId = upiId; }
+    public String getBankAccountNumber() { return bankAccountNumber; }
+    public void setBankAccountNumber(String bankAccountNumber) { this.bankAccountNumber = bankAccountNumber; }
+    public String getBankIfsc() { return bankIfsc; }
+    public void setBankIfsc(String bankIfsc) { this.bankIfsc = bankIfsc; }
+    public String getAccountHolderName() { return accountHolderName; }
+    public void setAccountHolderName(String accountHolderName) { this.accountHolderName = accountHolderName; }
+    public String getPreferredPayoutMethod() { return preferredPayoutMethod; }
+    public void setPreferredPayoutMethod(String preferredPayoutMethod) { this.preferredPayoutMethod = preferredPayoutMethod; }
+    public boolean isPayoutVerified() { return payoutVerified; }
+    public void setPayoutVerified(boolean payoutVerified) { this.payoutVerified = payoutVerified; }
     public String getRazorpayAccountId() { return razorpayAccountId; }
     public void setRazorpayAccountId(String razorpayAccountId) { this.razorpayAccountId = razorpayAccountId; }
     public String getLinkedinUrl() { return linkedinUrl; }

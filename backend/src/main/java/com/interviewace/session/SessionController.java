@@ -21,11 +21,14 @@ public class SessionController {
     private final SessionService sessions;
     private final SessionChatLog chatLog;
     private final SimpMessagingTemplate broker;
+    private final com.interviewace.settlement.service.SettlementService settlements;
 
-    public SessionController(SessionService sessions, SessionChatLog chatLog, SimpMessagingTemplate broker) {
+    public SessionController(SessionService sessions, SessionChatLog chatLog, SimpMessagingTemplate broker,
+                             com.interviewace.settlement.service.SettlementService settlements) {
         this.sessions = sessions;
         this.chatLog = chatLog;
         this.broker = broker;
+        this.settlements = settlements;
     }
 
     @GetMapping
@@ -48,6 +51,23 @@ public class SessionController {
     @PutMapping("/{id}/complete")
     public ResponseEntity<SessionDto> complete(@PathVariable Long id) {
         return ResponseEntity.ok(sessions.complete(CurrentUser.id(), id));
+    }
+
+    /** Cancel a scheduled session. A paid session triggers a 100% refund flow. */
+    @PutMapping("/{id}/cancel")
+    public ResponseEntity<SessionDto> cancel(@PathVariable Long id) {
+        return ResponseEntity.ok(sessions.cancel(CurrentUser.id(), id));
+    }
+
+    /**
+     * Developer disputes a completed professional session (48h window): the
+     * settlement goes on hold until an admin resolves it.
+     */
+    @PostMapping("/{id}/dispute")
+    public ResponseEntity<Void> dispute(@PathVariable Long id,
+                                        @RequestBody(required = false) Map<String, String> body) {
+        settlements.dispute(CurrentUser.id(), id, body == null ? null : body.get("reason"));
+        return ResponseEntity.ok().build();
     }
 
     // ─── Live-room chat (REST + history) ─────────────────────────────────────

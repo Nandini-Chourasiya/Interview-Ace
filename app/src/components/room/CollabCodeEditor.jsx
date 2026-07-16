@@ -1,41 +1,33 @@
-import { useMemo, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { cn } from "@/lib/cn";
-import { highlightCode } from "@/lib/syntaxHighlight";
+import { toast } from "@/components/ui/Toast";
 
-// Collaborative code editor for the Stranger Match room.
+// Shared code pad for the live rooms (stranger match + professional sessions).
 //
-// Independent of the AI Interview editor: this owns its own editing behaviour
-// (syntax-highlight overlay, line-number gutter, indentation, scroll sync)
-// while the live collaborative sync is driven by the parent through
-// `code` / `onCodeChange` (the room publishes those over STOMP). Highlighting
-// uses a transparent <textarea> layered over a highlighted <pre> — a real
-// editor surface with zero heavyweight dependencies.
+// A plain writing surface — line numbers, tab indentation, auto-resize — with no
+// language switch: it is a scratchpad for working through a problem together,
+// not a compiler. Unlike the AI room's private notepad, every edit here is
+// broadcast to the other participant: the parent owns the transport and passes
+// `code` / `onCodeChange`, so this component stays independent of it.
 export const CollabCodeEditor = ({
   code = "",
   onCodeChange,
-  language,
-  onLanguageChange,
-  languages = [],
   statusLabel = "Shared · syncs live",
   className,
 }) => {
   const taRef = useRef(null);
-  const preRef = useRef(null);
-  const gutterRef = useRef(null);
 
-  // Keep the highlight layer and gutter locked to the textarea's scroll.
-  const syncScroll = () => {
+  // Auto-resize: the textarea grows with its content so the outer container owns
+  // scrolling and the line-number gutter stays perfectly in sync.
+  useEffect(() => {
     const ta = taRef.current;
     if (!ta) return;
-    if (preRef.current) {
-      preRef.current.scrollTop = ta.scrollTop;
-      preRef.current.scrollLeft = ta.scrollLeft;
-    }
-    if (gutterRef.current) gutterRef.current.scrollTop = ta.scrollTop;
-  };
+    ta.style.height = "auto";
+    ta.style.height = `${ta.scrollHeight}px`;
+  }, [code]);
 
-  // Own editor behaviour: Tab / Shift+Tab indent by two spaces, Enter keeps the
-  // current line's indentation. Edits flow through onCodeChange so they sync.
+  // Tab / Shift+Tab indent by two spaces; Enter keeps the current indentation.
+  // Edits flow through onCodeChange so they sync like any other keystroke.
   const handleKeyDown = (e) => {
     const ta = e.currentTarget;
     const start = ta.selectionStart;
@@ -70,72 +62,60 @@ export const CollabCodeEditor = ({
     }
   };
 
-  const highlighted = useMemo(() => highlightCode(code, language), [code, language]);
-  const lineCount = useMemo(() => Math.max(code.split("\n").length, 1), [code]);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(code);
+      toast.success("Code copied.");
+    } catch {
+      toast.error("Couldn't copy — select and copy manually.");
+    }
+  };
 
-  // Shared metrics — the <pre> and <textarea> MUST match exactly to stay aligned.
-  const layer = "m-0 border-0 px-4 py-4 font-mono text-[13px] leading-[1.6]";
+  const lines = code.split("\n").length;
 
   return (
-    <div className={cn("cce flex h-full flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#0d0d0d]", className)}>
-      <div className="flex h-9 shrink-0 items-center justify-between border-b border-white/10 px-3">
-        <select
-          value={language}
-          onChange={(e) => onLanguageChange?.(e.target.value)}
-          className="bg-transparent text-[12px] text-white/80 focus:outline-none"
-          aria-label="Editor language"
+    <div className={cn("flex h-full flex-col", className)}>
+      <div className="mb-2 flex items-center justify-between gap-3">
+        <span className="eyebrow truncate text-white/40">
+          {lines} {lines === 1 ? "line" : "lines"} · {code.length} chars
+        </span>
+        <button
+          onClick={copy}
+          disabled={!code}
+          className="eyebrow shrink-0 text-white/50 transition-colors hover:text-white disabled:opacity-40"
+          title="Copy everything to the clipboard"
         >
-          {languages.map((l) => (
-            <option key={l} className="bg-[#1a1a1a]">{l}</option>
-          ))}
-        </select>
-        <span className="text-[11px] text-white/40">{statusLabel}</span>
+          Copy
+        </button>
       </div>
 
-      <div className="relative flex min-h-0 flex-1">
-        {/* Line-number gutter (scroll-synced with the textarea) */}
-        <div
-          ref={gutterRef}
-          aria-hidden="true"
-          className="cce-gutter shrink-0 select-none overflow-hidden border-r border-white/10 py-4 pl-3 pr-2 text-right font-mono text-[13px] leading-[1.6] text-white/25"
-        >
-          {Array.from({ length: lineCount }, (_, i) => (
-            <div key={i}>{i + 1}</div>
-          ))}
-        </div>
-
-        {/* Highlight layer + transparent input overlay */}
-        <div className="relative min-w-0 flex-1">
-          <pre
-            ref={preRef}
+      <div className="min-h-0 flex-1 overflow-auto rounded-xl border border-white/10 bg-white">
+        <div className="flex min-h-full">
+          <div
             aria-hidden="true"
-            className={cn(layer, "cce-pre pointer-events-none absolute inset-0 overflow-hidden whitespace-pre text-white")}
-            dangerouslySetInnerHTML={{ __html: highlighted + "\n" }}
-          />
+            className="shrink-0 select-none border-r border-[#eceae4] bg-[#fafaf7] px-2.5 py-3 text-right font-mono text-[13px] leading-[1.6] text-[#b3b1aa]"
+          >
+            {Array.from({ length: Math.max(lines, 1) }, (_, i) => (
+              <div key={i}>{i + 1}</div>
+            ))}
+          </div>
           <textarea
             ref={taRef}
             value={code}
             onChange={(e) => onCodeChange(e.target.value)}
-            onScroll={syncScroll}
             onKeyDown={handleKeyDown}
             spellCheck={false}
             autoCapitalize="off"
             autoCorrect="off"
             wrap="off"
-            aria-label="Collaborative code editor"
-            className={cn(layer, "cce-input absolute inset-0 resize-none overflow-auto whitespace-pre bg-transparent text-transparent caret-white focus:outline-none")}
+            aria-label="Shared code pad"
+            placeholder="Write your code here…"
+            className="min-h-full flex-1 resize-none overflow-hidden whitespace-pre bg-white px-3 py-3 font-mono text-[13px] leading-[1.6] text-[#1a1a1a] placeholder:text-[#b3b1aa] focus:outline-none"
           />
         </div>
       </div>
 
-      <style>{`
-        .cce-pre, .cce-input { tab-size: 2; }
-        .cce-input::selection { background: rgba(255,255,255,0.22); }
-        .cce .tok-keyword { color: #7aa2f7; }
-        .cce .tok-string  { color: #9ece6a; }
-        .cce .tok-comment { color: #6b7280; font-style: italic; }
-        .cce .tok-number  { color: #ff9e64; }
-      `}</style>
+      <p className="mt-2 eyebrow text-white/40">{statusLabel}</p>
     </div>
   );
 };

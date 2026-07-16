@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef, useEffect } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
 import { GoogleLogin } from "@react-oauth/google";
 import { AuthLayout } from "@/components/auth/AuthLayout";
@@ -28,6 +28,21 @@ export const Login = () => {
   const [errors, setErrors] = useState({});
   const [serverError, setServerError] = useState(null);
   const [loading, setLoading] = useState(false);
+
+  // The Google button has a fixed pixel width; measure its container and cap at
+  // 360 so it never overflows a narrow phone. Desktop keeps 360 (the container
+  // is wider), so the desktop button is unchanged.
+  const googleWrapRef = useRef(null);
+  const [googleBtnWidth, setGoogleBtnWidth] = useState(360);
+  useEffect(() => {
+    const measure = () => {
+      const w = googleWrapRef.current?.clientWidth;
+      if (w) setGoogleBtnWidth(Math.max(200, Math.min(360, Math.floor(w))));
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, []);
 
   const update = (k) => (e) => {
     setForm((f) => ({ ...f, [k]: e.target.value }));
@@ -113,14 +128,14 @@ export const Login = () => {
 
       <div className="w-full flex flex-col items-center gap-2">
         {import.meta.env.VITE_GOOGLE_CLIENT_ID ? (
-          <div className="w-full">
+          <div ref={googleWrapRef} className="w-full">
             <GoogleLogin
               onSuccess={(resp) => handleGoogle(resp.credential)}
               onError={() => setServerError("Google sign-in failed. Please try email/password or check that this domain is authorized.")}
               theme="outline"
               shape="pill"
               text="continue_with"
-              width={360}
+              width={googleBtnWidth}
             />
           </div>
         ) : (

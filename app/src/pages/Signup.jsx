@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { GoogleLogin } from "@react-oauth/google";
 import { Logo } from "@/components/ui/Logo";
@@ -38,6 +38,20 @@ export const Signup = () => {
   const { loginGoogle } = useAuth();
   const [selected, setSelected] = useState(null);
   const [serverError, setServerError] = useState(null);
+
+  // Cap the fixed-width Google button to its container so it never overflows a
+  // narrow phone; desktop keeps 360 (the container is wider) → unchanged.
+  const googleWrapRef = useRef(null);
+  const [googleBtnWidth, setGoogleBtnWidth] = useState(360);
+  useEffect(() => {
+    const measure = () => {
+      const w = googleWrapRef.current?.clientWidth;
+      if (w) setGoogleBtnWidth(Math.max(200, Math.min(360, Math.floor(w))));
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [selected]);
 
   // Continue / Sign up with Google. A role must be chosen first — the backend
   // needs one to create a first-time Google account. Existing Google accounts
@@ -131,14 +145,14 @@ export const Signup = () => {
             </div>
             <div className="flex flex-col items-center gap-2">
               {selected && import.meta.env.VITE_GOOGLE_CLIENT_ID ? (
-                <div className="w-full flex justify-center">
+                <div ref={googleWrapRef} className="w-full flex justify-center">
                   <GoogleLogin
                     onSuccess={(resp) => handleGoogle(resp.credential)}
                     onError={() => setServerError("Google sign-up failed. Please try email or check that this domain is authorized.")}
                     theme="outline"
                     shape="pill"
                     text="continue_with"
-                    width={360}
+                    width={googleBtnWidth}
                   />
                 </div>
               ) : (

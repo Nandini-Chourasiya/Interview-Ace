@@ -23,74 +23,108 @@ public class AdminService {
     private final NotificationService notifications;
     private final com.interviewace.common.mail.Mailer mailer;
     private final EntityManager em;
+    private final com.interviewace.verification.service.VerificationService verification;
 
     public AdminService(UserRepository users,
                         ProfessionalProfileRepository proProfiles,
                         NotificationService notifications,
                         com.interviewace.common.mail.Mailer mailer,
-                        EntityManager em) {
+                        EntityManager em,
+                        com.interviewace.verification.service.VerificationService verification) {
         this.users = users;
         this.proProfiles = proProfiles;
         this.notifications = notifications;
         this.mailer = mailer;
         this.em = em;
+        this.verification = verification;
     }
 
-    /** status: "pending" (default) | "approved" | "all" */
+    /**
+     * Professional directory with verification-status filters and search.
+     *  status: pending (PENDING + UNDER_REVIEW, default) | approved/verified |
+     *          rejected | docs (additional documents) | suspended | expired | all
+     *  q:      matches name, company, email, or LinkedIn URL
+     */
     @Transactional(readOnly = true)
-    public List<AdminProfessionalDto> listProfessionals(String status) {
+    public List<AdminProfessionalDto> listProfessionals(String status, String q) {
         String filter = switch (status == null ? "pending" : status.toLowerCase()) {
-            case "approved" -> " AND p.verified = true ";
+            case "approved", "verified" -> " AND p.verificationStatus = com.interviewace.verification.domain.VerificationStatus.VERIFIED ";
+            case "rejected" -> " AND p.verificationStatus = com.interviewace.verification.domain.VerificationStatus.REJECTED ";
+            case "docs" -> " AND p.verificationStatus = com.interviewace.verification.domain.VerificationStatus.ADDITIONAL_DOCUMENT_REQUIRED ";
+            case "suspended" -> " AND p.verificationStatus = com.interviewace.verification.domain.VerificationStatus.SUSPENDED ";
+            case "expired" -> " AND p.verificationStatus = com.interviewace.verification.domain.VerificationStatus.EXPIRED ";
             case "all" -> "";
-            default -> " AND p.verified = false ";
+            default -> " AND p.verificationStatus IN (com.interviewace.verification.domain.VerificationStatus.PENDING,"
+                + " com.interviewace.verification.domain.VerificationStatus.UNDER_REVIEW) ";
         };
-        var rows = em.createQuery(
+        String search = "";
+        boolean hasQ = q != null && !q.isBlank();
+        if (hasQ) {
+            search = " AND (lower(u.name) LIKE :q OR lower(p.company) LIKE :q "
+                + "OR lower(u.email) LIKE :q OR lower(p.linkedinUrl) LIKE :q) ";
+        }
+        var query = em.createQuery(
                 "SELECT u, p FROM User u JOIN ProfessionalProfile p ON p.userId = u.id "
-                + "WHERE u.role = :role " + filter + " ORDER BY u.createdAt DESC", Object[].class)
-            .setParameter("role", Role.PROFESSIONAL)
-            .getResultList();
-        return rows.stream().map(r -> {
-            User u = (User) r[0];
-            ProfessionalProfile p = (ProfessionalProfile) r[1];
-            return new AdminProfessionalDto(
-                u.getId(), u.getName(), u.getEmail(), u.getAvatarUrl(),
-                p.getHeadline(), p.getCompany(), p.getDomain(),
-                p.getExperienceYears(), p.getHourlyRatePaise(),
-                p.getLinkedinUrl(), p.isVerified(), u.getCreatedAt()
-            );
-        }).toList();
+                + "WHERE u.role = :role " + filter + search + " ORDER BY u.createdAt DESC", Object[].class)
+            .setParameter("role", Role.PROFESSIONAL);
+        if (hasQ) query.setParameter("q", "%" + q.trim().toLowerCase() + "%");
+        return query.getResultList().stream().map(r -> toDto((User) r[0], (ProfessionalProfile) r[1])).toList();
     }
 
-    public AdminProfessionalDto approve(Long professionalId) {
-        var result = setVerified(professionalId, true);
-        notifications.notify(professionalId, NotificationType.SYSTEM,
-            "Your profile is approved 🎉",
-            "You're now visible to developers and can accept session requests.",
-            "/dashboard/professional");
-        users.findById(professionalId).ifPresent(u -> mailer.send(u.getEmail(),
-            "InterviewAce — your professional profile is approved",
-            "Hi " + u.getName() + ". An admin approved your profile. You're now listed "
-            + "to developers, and incoming session requests can be accepted from your dashboard."));
-        return result;
-    }
-
-    /** Take a previously approved (or pending) professional off the platform's listings. */
-    public AdminProfessionalDto revoke(Long professionalId) {
-        return setVerified(professionalId, false);
-    }
-
-    private AdminProfessionalDto setVerified(Long professionalId, boolean verified) {
-        User u = users.findById(professionalId).orElseThrow(() -> ApiException.notFound("Professional"));
-        if (u.getRole() != Role.PROFESSIONAL) throw ApiException.notFound("Professional");
-        ProfessionalProfile p = proProfiles.findById(professionalId)
-            .orElseThrow(() -> ApiException.notFound("Professional profile"));
-        p.setVerified(verified);
-        proProfiles.save(p);
+    private AdminProfessionalDto toDto(User u, ProfessionalProfile p) {
         return new AdminProfessionalDto(
             u.getId(), u.getName(), u.getEmail(), u.getAvatarUrl(),
             p.getHeadline(), p.getCompany(), p.getDomain(),
             p.getExperienceYears(), p.getHourlyRatePaise(),
-            p.getLinkedinUrl(), p.isVerified(), u.getCreatedAt()
+            p.getLinkedinUrl(), p.isVerified(), u.getCreatedAt(),
+            p.getPreferredPayoutMethod(), p.getUpiId(), p.getBankAccountNumber(),
+            p.getBankIfsc(), p.getAccountHolderName(), p.isPayoutVerified(),
+            p.getVerificationStatus().name()
         );
+    }
+
+    /**
+     * Approve — routed through the verification system so the request history,
+     * timeline, expiry window and notifications all stay consistent whether the
+     * admin uses this quick action or the full review screen.
+     */
+    public AdminProfessionalDto approve(Long professionalId) {
+        verification.decide(professionalId, "APPROVE", null, null);
+        return reload(professionalId);
+    }
+
+    /** Take a professional off the platform's listings (maps to SUSPENDED). */
+    public AdminProfessionalDto revoke(Long professionalId) {
+        verification.decide(professionalId, "SUSPEND", null, null);
+        return reload(professionalId);
+    }
+
+    private AdminProfessionalDto reload(Long professionalId) {
+        User u = users.findById(professionalId).orElseThrow(() -> ApiException.notFound("Professional"));
+        ProfessionalProfile p = proProfiles.findById(professionalId)
+            .orElseThrow(() -> ApiException.notFound("Professional profile"));
+        return toDto(u, p);
+    }
+
+    /** Admin reviewed the professional's UPI/bank details and marked them safe to pay. */
+    public AdminProfessionalDto verifyPayout(Long professionalId, boolean verified) {
+        User u = users.findById(professionalId).orElseThrow(() -> ApiException.notFound("Professional"));
+        if (u.getRole() != Role.PROFESSIONAL) throw ApiException.notFound("Professional");
+        ProfessionalProfile p = proProfiles.findById(professionalId)
+            .orElseThrow(() -> ApiException.notFound("Professional profile"));
+        boolean hasDetails = (p.getUpiId() != null && !p.getUpiId().isBlank())
+            || (p.getBankAccountNumber() != null && !p.getBankAccountNumber().isBlank());
+        if (verified && !hasDetails) {
+            throw ApiException.badRequest("No payout details on file to verify");
+        }
+        p.setPayoutVerified(verified);
+        proProfiles.save(p);
+        if (verified) {
+            notifications.notify(professionalId, NotificationType.SYSTEM,
+                "Payout details verified",
+                "Your payout details were verified — settlements can now be paid out.",
+                "/earnings");
+        }
+        return toDto(u, p);
     }
 }

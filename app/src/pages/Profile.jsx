@@ -199,7 +199,9 @@ export const Profile = () => {
             {(role === "professional" || !isMe
               ? [
                   { l: "Total sessions", v: stats?.totalSessions ?? p.reviews },
-                  { l: "Avg rating", v: p.rating ? `${p.rating}/5` : "—" },
+                  // Rating protection: a professional with no reviews yet reads
+                  // as "New" instead of a discouraging zero.
+                  { l: "Avg rating", v: p.reviews > 0 && p.rating ? `${p.rating}/5` : "New" },
                   { l: "Response rate", v: `${p.responseRate}%` },
                   { l: "Avg response", v: p.responseMin ? `${p.responseMin} min` : "—" },
                   { l: "Hourly rate", v: `₹${p.rate.toLocaleString()}` },

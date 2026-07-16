@@ -54,6 +54,25 @@ public class GlobalExceptionHandler {
         return body(HttpStatus.NOT_FOUND, "No handler for " + ex.getRequestURL(), null);
     }
 
+    /**
+     * Optimistic-lock conflict: two admins acted on the same row (e.g. both
+     * marked a settlement paid) — the loser gets a clear retryable 409 instead
+     * of a 500, and nothing is silently overwritten.
+     */
+    @ExceptionHandler(org.springframework.dao.OptimisticLockingFailureException.class)
+    public ResponseEntity<Map<String, Object>> handleOptimisticLock(org.springframework.dao.OptimisticLockingFailureException ex) {
+        return body(HttpStatus.CONFLICT,
+            "Someone else just updated this record — refresh and try again.", null);
+    }
+
+    /** Unique-constraint violation (e.g. a UTR reused across settlements). */
+    @ExceptionHandler(org.springframework.dao.DataIntegrityViolationException.class)
+    public ResponseEntity<Map<String, Object>> handleDataIntegrity(org.springframework.dao.DataIntegrityViolationException ex) {
+        log.warn("Data integrity violation: {}", ex.getMostSpecificCause().getMessage());
+        return body(HttpStatus.CONFLICT,
+            "That value conflicts with an existing record (duplicate reference?).", null);
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Map<String, Object>> handleAny(Exception ex) {
         // The requestId MDC key (set by RequestIdFilter) ties this log line to

@@ -53,6 +53,13 @@ public record MeResponse(
         String portfolioUrl,
         String razorpayAccountId,
         Set<String> skills,
-        Set<String> languages
+        Set<String> languages,
+        // Own payout destination — only ever serialized to the profile owner.
+        String upiId,
+        String bankAccountNumber,
+        String bankIfsc,
+        String accountHolderName,
+        String preferredPayoutMethod,
+        boolean payoutVerified
     ) {}
 }

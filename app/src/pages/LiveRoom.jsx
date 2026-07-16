@@ -251,6 +251,34 @@ export const LiveRoom = () => {
     };
   }, [sessionId, user?.id]);
 
+  // ── Attendance beacons ──────────────────────────────────────────────────────
+  // join on entry, heartbeat every minute, leave on exit. This is the record
+  // settlements are verified against for professional sessions — and the join
+  // is the server-side payment gate (402 when the session isn't paid).
+  useEffect(() => {
+    if (!sessionId) return;
+    let hb = null;
+    let joined = false;
+    (async () => {
+      try {
+        await api.post(`/api/sessions/${sessionId}/attendance/join`);
+        joined = true;
+        hb = setInterval(() => {
+          api.post(`/api/sessions/${sessionId}/attendance/heartbeat`).catch(() => {});
+        }, 60_000);
+      } catch (e) {
+        if (e?.status === 402) {
+          setConnError("This session hasn't been paid for yet — complete the payment from My Sessions, then rejoin.");
+        }
+        /* other failures: attendance is best-effort, the room still works */
+      }
+    })();
+    return () => {
+      if (hb) clearInterval(hb);
+      if (joined) api.post(`/api/sessions/${sessionId}/attendance/leave`).catch(() => {});
+    };
+  }, [sessionId]);
+
   // ── Session retry-poll ──────────────────────────────────────────────────────
   // The first detail fetch can race the session's creation (the waiter navigates
   // the instant the matcher fires). Without a retry the header stays

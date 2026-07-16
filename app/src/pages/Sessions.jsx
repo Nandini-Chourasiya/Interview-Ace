@@ -249,6 +249,38 @@ export const Sessions = () => {
     }
   };
 
+  // Cancel a scheduled (professional) session. Paid sessions trigger a 100%
+  // refund flow on the backend, so make the consequence explicit first.
+  const [cancellingId, setCancellingId] = useState(null);
+  const cancelSession = async (s) => {
+    if (!window.confirm("Cancel this session? If it's already paid, a full refund will be processed.")) return;
+    setCancellingId(s.rawId);
+    try {
+      await api.put(`/api/sessions/${s.rawId}/cancel`);
+      toast.info("Session cancelled.");
+      await load();
+    } catch (e) {
+      toast.error(`Couldn't cancel: ${e.message || "try again"}`);
+    } finally {
+      setCancellingId(null);
+    }
+  };
+
+  // Dispute a completed professional session (48h window, enforced server-side).
+  // The payout goes on hold until an admin reviews it.
+  const [disputedIds, setDisputedIds] = useState(() => new Set());
+  const disputeSession = async (s) => {
+    const reason = window.prompt("What went wrong? (this pauses the professional's payout while we review)");
+    if (reason === null) return;
+    try {
+      await api.post(`/api/sessions/${s.rawId}/dispute`, { reason: reason.trim() || null });
+      setDisputedIds((prev) => new Set([...prev, s.rawId]));
+      toast.info("Dispute raised — the payout is on hold while we review.");
+    } catch (e) {
+      toast.error(`Couldn't raise a dispute: ${e.message || "try again"}`);
+    }
+  };
+
   const submitReview = async () => {
     try {
       await api.post(`/api/sessions/${reviewFor}/review`, { rating: reviewRating, body: reviewBody.trim() || null });
@@ -352,6 +384,12 @@ export const Sessions = () => {
                   {s.kind === "session" && s.joinable && (
                     <Link to={`/interview/room/${s.rawId}`} state={{ sessionId: s.rawId }}><Button size="sm">Join →</Button></Link>
                   )}
+                  {s.kind === "session" && s.sessionType === "PROFESSIONAL" && s.status === "scheduled" && (
+                    <Button size="sm" variant="ghost" className="!text-danger hover:!bg-danger/10"
+                      disabled={cancellingId === s.rawId} onClick={() => cancelSession(s)}>
+                      {cancellingId === s.rawId ? "…" : "Cancel"}
+                    </Button>
+                  )}
                   {s.kind === "gd" && s.joinable && (
                     <Link to={`/gd/room/${s.rawId}`}><Button size="sm">Rejoin →</Button></Link>
                   )}
@@ -386,6 +424,14 @@ export const Sessions = () => {
                     )}
                     {s.type === "PROFESSIONAL" && reviewedIds.has(s.rawId) && (
                       <MetaTag className="text-success">Reviewed ✓</MetaTag>
+                    )}
+                    {s.type === "PROFESSIONAL" && role !== "professional" && !disputedIds.has(s.rawId) && (
+                      <Button size="sm" variant="ghost" className="!text-danger hover:!bg-danger/10" onClick={() => disputeSession(s)}>
+                        Report issue
+                      </Button>
+                    )}
+                    {s.type === "PROFESSIONAL" && disputedIds.has(s.rawId) && (
+                      <MetaTag className="text-warning">Under review</MetaTag>
                     )}
                   </div>
                 </Row>

@@ -126,6 +126,13 @@
             <version>${razorpay.version}</version>
         </dependency>
 
+        <!-- Admin settlement export (.xlsx for accounting) -->
+        <dependency>
+            <groupId>org.apache.poi</groupId>
+            <artifactId>poi-ooxml</artifactId>
+            <version>5.3.0</version>
+        </dependency>
+
         <!-- Cloudinary (cloud file storage for avatars/resumes) -->
         <dependency>
             <groupId>com.cloudinary</groupId>

@@ -15,6 +15,172 @@ import { useAuth } from "@/lib/auth";
 import { toast } from "@/components/ui/Toast";
 import { fmtDateTimeShort } from "@/lib/datetime";
 
+// ─── Verification panel ───────────────────────────────────────────────────────
+// The professional's live verification state: status, estimated review time,
+// per-document checklist, uploads and submission. Documents are private —
+// admins and the owner are the only ones who can ever read them.
+const VERIF_STATUS_UI = {
+  PENDING: { label: "Not submitted", tone: "bg-warning/15 text-warning" },
+  UNDER_REVIEW: { label: "Under review", tone: "bg-brand-violet/15 text-brand-violet" },
+  ADDITIONAL_DOCUMENT_REQUIRED: { label: "Documents needed", tone: "bg-danger/15 text-danger" },
+  VERIFIED: { label: "Verified", tone: "bg-brand-emerald/15 text-brand-emerald" },
+  REJECTED: { label: "Rejected", tone: "bg-danger/15 text-danger" },
+  SUSPENDED: { label: "Suspended", tone: "bg-danger/15 text-danger" },
+  EXPIRED: { label: "Expired", tone: "bg-warning/15 text-warning" },
+};
+const DOC_TYPES = [
+  { id: "RESUME", label: "Resume", required: true },
+  // Employment proofs — at least ONE of these is mandatory:
+  { id: "COMPANY_ID", label: "Company ID card", proof: true },
+  { id: "OFFER_LETTER", label: "Offer letter", proof: true },
+  { id: "EXPERIENCE_LETTER", label: "Experience letter", proof: true },
+  { id: "RELIEVING_LETTER", label: "Relieving letter", proof: true },
+  { id: "SALARY_SLIP", label: "Salary slip (salary can be hidden)", proof: true },
+  { id: "OFFICIAL_EMAIL", label: "Official company email proof", proof: true },
+  // Optional extras:
+  { id: "CERTIFICATE", label: "Certificate" },
+  { id: "OTHER", label: "Other" },
+];
+
+const VerificationCard = () => {
+  const [me, setMe] = useState(null);
+  const [docType, setDocType] = useState("RESUME");
+  const [busy, setBusy] = useState(false);
+  const fileRef = { current: null };
+
+  const load = useCallback(() => {
+    api.get("/api/verification/me").then(setMe).catch(() => {});
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  if (!me) return null;
+  const ui = VERIF_STATUS_UI[me.status] || VERIF_STATUS_UI.PENDING;
+
+  // Fully verified: just a slim confirmation strip with the expiry date.
+  if (me.status === "VERIFIED") {
+    return (
+      <div className="mb-5 flex flex-wrap items-center gap-3 rounded-2xl border border-brand-emerald/30 bg-brand-emerald/8 px-5 py-3">
+        <span className={`pill px-2.5 py-1 eyebrow ${ui.tone}`}>✓ Verified</span>
+        <p className="text-[12.5px] text-ink-3">
+          {me.expiresAt ? `Valid until ${new Date(me.expiresAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })} — you'll be asked to re-verify after that (or if you change companies).` : "Your profile is live."}
+        </p>
+      </div>
+    );
+  }
+
+  const upload = async (file) => {
+    if (!file) return;
+    setBusy(true);
+    try {
+      await api.upload(`/api/verification/documents?type=${docType}`, file);
+      toast.success("Document uploaded.");
+      load();
+    } catch (e) {
+      toast.error(e.message || "Upload failed.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submit = async () => {
+    setBusy(true);
+    try {
+      const res = await api.post("/api/verification/submit");
+      setMe(res);
+      toast.success("Verification submitted — we'll notify you when it's reviewed.");
+    } catch (e) {
+      toast.error(e.message || "Couldn't submit.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mb-5 rounded-2xl border border-line bg-bg-elevated p-5">
+      <div className="flex flex-wrap items-center gap-3">
+        <p className="text-[15px] font-medium text-ink">Verification</p>
+        <span className={`pill px-2.5 py-1 eyebrow ${ui.tone}`}>{ui.label}</span>
+        {["PENDING", "UNDER_REVIEW"].includes(me.status) && (
+          <span className="eyebrow text-ink-4">Estimated review time · {me.estimatedReviewDays} {me.estimatedReviewDays === 1 ? "day" : "days"}</span>
+        )}
+      </div>
+      {me.reason && (
+        <p className="mt-2 rounded-xl bg-bg-tinted/60 px-3 py-2 text-[12.5px] text-ink-2">{me.reason}</p>
+      )}
+
+      {/* Requirements: resume (exactly one) + at least one employment proof */}
+      <div className="mt-3 flex flex-wrap gap-2">
+        <span className={`pill px-2.5 py-1 eyebrow ${me.hasResume ? "bg-brand-emerald/15 text-brand-emerald" : "bg-warning/15 text-warning"}`}>
+          {me.hasResume ? "✓" : "○"} Resume (required)
+        </span>
+        <span className={`pill px-2.5 py-1 eyebrow ${me.hasEmploymentProof ? "bg-brand-emerald/15 text-brand-emerald" : "bg-warning/15 text-warning"}`}>
+          {me.hasEmploymentProof ? "✓" : "○"} Employment proof — any one (required)
+        </span>
+      </div>
+
+      {/* Documents checklist */}
+      <div className="mt-4">
+        <p className="eyebrow text-ink-3 mb-2">Documents</p>
+        {me.documents.length === 0 ? (
+          <p className="text-[12.5px] text-ink-3">
+            No documents yet — upload your resume plus any one employment proof
+            (company ID, offer letter, experience letter, relieving letter, salary slip or official email proof).
+          </p>
+        ) : (
+          <ul className="space-y-1.5">
+            {me.documents.map((d) => (
+              <li key={d.id} className="flex items-center gap-2 text-[12.5px] text-ink-2">
+                <span className={
+                  d.status === "VERIFIED" ? "text-brand-emerald" : d.status === "REJECTED" ? "text-danger" : "text-warning"
+                }>
+                  {d.status === "VERIFIED" ? "✓" : d.status === "REJECTED" ? "✕" : "○"}
+                </span>
+                <span className="font-medium">{DOC_TYPES.find((t) => t.id === d.type)?.label || d.type}</span>
+                {DOC_TYPES.find((t) => t.id === d.type)?.proof && (
+                  <span className="pill bg-brand-violet/15 px-1.5 py-0.5 eyebrow text-[9px] text-brand-violet">employment proof</span>
+                )}
+                <span className="truncate text-ink-4">{d.originalName}</span>
+                <span className="eyebrow text-ink-4">{d.status.toLowerCase()}</span>
+                {d.note && <span className="eyebrow text-danger truncate" title={d.note}>· {d.note}</span>}
+                {d.status !== "VERIFIED" && me.status !== "VERIFIED" && (
+                  <button
+                    onClick={async () => {
+                      try { await api.del(`/api/verification/documents/${d.id}`); load(); }
+                      catch (e) { toast.error(e.message || "Couldn't remove."); }
+                    }}
+                    className="eyebrow text-ink-4 hover:text-danger" title="Remove document">
+                    remove
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      {/* Upload + submit */}
+      {me.status !== "SUSPENDED" && (
+        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-4">
+          <select value={docType} onChange={(e) => setDocType(e.target.value)}
+            className="rounded-lg border border-line bg-bg px-2.5 py-1.5 text-[12.5px] text-ink focus:outline-none"
+            aria-label="Document type">
+            {DOC_TYPES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+          </select>
+          <input ref={(n) => (fileRef.current = n)} type="file" accept=".pdf,.png,.jpg,.jpeg,.webp" className="hidden"
+            onChange={(e) => { upload(e.target.files?.[0]); e.target.value = ""; }} />
+          <Button variant="outline" size="sm" disabled={busy} onClick={() => fileRef.current?.click()}>
+            {busy ? "…" : "Upload document"}
+          </Button>
+          {me.canSubmit && (
+            <Button size="sm" disabled={busy} onClick={submit}>Submit for review →</Button>
+          )}
+          <span className="eyebrow text-ink-4">PDF or image · verified by an admin · visible only to you and admins</span>
+        </div>
+      )}
+    </div>
+  );
+};
+
 const MONTH_NAME = new Date().toLocaleString("en-US", { month: "long" });
 const LAST_MONTH_NAME = new Date(new Date().getFullYear(), new Date().getMonth() - 1, 1)
   .toLocaleString("en-US", { month: "long" });
@@ -142,15 +308,7 @@ export const ProfessionalDashboard = () => {
   return (
     <AppShell role="professional" title="Dashboard" subtitle="Your practice operating system">
       <DashboardMarquee role="professional" />
-      {authUser?.professional && authUser.professional.verified !== true && (
-        <div className="mb-5 flex flex-wrap items-center gap-3 rounded-2xl border border-warning/30 bg-warning/10 px-5 py-4">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--color-warning)" strokeWidth="1.8" strokeLinecap="round"><circle cx="12" cy="12" r="10"/><path d="M12 7v5l3 3"/></svg>
-          <div className="min-w-0 flex-1">
-            <p className="text-[13.5px] font-medium text-ink">Your profile is pending admin approval</p>
-            <p className="text-[12.5px] text-ink-3">Until approved, you're not visible to developers and can't accept session requests. You'll be notified once it's done.</p>
-          </div>
-        </div>
-      )}
+      <VerificationCard />
       {!ready && <DashboardSkeleton role="professional" />}
       {ready && (
       <div className="flex flex-col gap-5">

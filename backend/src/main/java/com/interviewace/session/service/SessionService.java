@@ -45,14 +45,20 @@ public class SessionService {
     private final ProfessionalProfileRepository proProfiles;
     private final com.interviewace.payment.PaymentRepository payments;
     private final XpService xp;
+    private final com.interviewace.settlement.service.SettlementService settlements;
+    private final com.interviewace.notification.NotificationService notifications;
 
     public SessionService(MockSessionRepository sessions, ProfessionalProfileRepository proProfiles,
                           com.interviewace.payment.PaymentRepository payments,
-                          XpService xp) {
+                          XpService xp,
+                          com.interviewace.settlement.service.SettlementService settlements,
+                          com.interviewace.notification.NotificationService notifications) {
         this.sessions = sessions;
         this.proProfiles = proProfiles;
         this.payments = payments;
         this.xp = xp;
+        this.settlements = settlements;
+        this.notifications = notifications;
     }
 
     @Transactional(readOnly = true)
@@ -69,6 +75,17 @@ public class SessionService {
     /** Mark session as IN_PROGRESS — call when participant joins the live room. */
     public SessionDto start(Long userId, Long sessionId) {
         MockSession s = loadAndValidate(userId, sessionId);
+        // Server-side payment gate: an unpaid professional session cannot start
+        // (previously enforced only by the frontend hiding the Join button).
+        if (s.getSessionType() == SessionType.PROFESSIONAL && s.getStatus() == SessionStatus.SCHEDULED) {
+            boolean paid = payments.findBySessionId(sessionId)
+                .map(p -> p.getStatus() == com.interviewace.payment.domain.PaymentStatus.SUCCESS)
+                .orElse(false);
+            if (!paid) {
+                throw new ApiException(org.springframework.http.HttpStatus.PAYMENT_REQUIRED,
+                    "This session hasn't been paid for yet — complete the payment from My Sessions first");
+            }
+        }
         if (s.getStatus() == SessionStatus.SCHEDULED) {
             s.setStatus(SessionStatus.IN_PROGRESS);
             s.setStartedAt(Instant.now());
@@ -77,7 +94,7 @@ public class SessionService {
         return toDto(s);
     }
 
-    /** Mark session as COMPLETED. Awards completion XP exactly once. */
+    /** Mark session as COMPLETED. Awards completion XP and creates the settlement exactly once. */
     public SessionDto complete(Long userId, Long sessionId) {
         MockSession s = loadAndValidate(userId, sessionId);
         if (s.getStatus() == SessionStatus.COMPLETED) {
@@ -88,6 +105,41 @@ public class SessionService {
         s.setEndedAt(Instant.now());
         sessions.save(s);
         awardCompletionXp(s);
+        // Marketplace: verify attendance and queue the payout for admin review.
+        // Runs in the same transaction as the status flip; the settlement's
+        // unique session_id makes it idempotent regardless.
+        settlements.onProfessionalSessionCompleted(s.getId());
+        return toDto(s);
+    }
+
+    /**
+     * Cancel a still-scheduled session (either participant). If the developer
+     * already paid, the payment flips to REFUND_PENDING for a 100% manual
+     * refund — no settlement is ever created for a cancelled session.
+     */
+    public SessionDto cancel(Long userId, Long sessionId) {
+        MockSession s = loadAndValidate(userId, sessionId);
+        if (s.getStatus() != SessionStatus.SCHEDULED) {
+            throw ApiException.badRequest("Only scheduled sessions can be cancelled — this one is " + s.getStatus());
+        }
+        s.setStatus(SessionStatus.CANCELLED);
+        s.setEndedAt(Instant.now());
+        sessions.save(s);
+        settlements.onPaidSessionCancelled(sessionId, userId);
+        // Tell the other participant.
+        Long otherId = null;
+        if (s.getDeveloper() != null && s.getDeveloper().getId().equals(userId)) {
+            otherId = s.getProfessional() == null ? null : s.getProfessional().getId();
+        } else if (s.getDeveloper() != null) {
+            otherId = s.getDeveloper().getId();
+        }
+        if (otherId != null) {
+            notifications.notify(otherId,
+                com.interviewace.notification.domain.NotificationType.BOOKING_REQUEST_CANCELLED,
+                "Session cancelled",
+                "Session #" + sessionId + " was cancelled by the other participant.",
+                "/sessions");
+        }
         return toDto(s);
     }
 
@@ -112,6 +164,7 @@ public class SessionService {
                 // explicit end. The IN_PROGRESS→COMPLETED flip means the next
                 // sweep can't pick this session up again, so XP lands once.
                 awardCompletionXp(s);
+                settlements.onProfessionalSessionCompleted(s.getId());
             }
         }
         for (MockSession s : sessions.findByStatus(SessionStatus.SCHEDULED)) {
@@ -119,6 +172,9 @@ public class SessionService {
             if (at != null && at.plusSeconds(24 * 3600L).isBefore(now)) {
                 s.setStatus(SessionStatus.ABANDONED);
                 sessions.save(s);
+                // A paid session nobody ever started: the developer must get
+                // their money back (100%), same as a cancellation.
+                settlements.onPaidSessionCancelled(s.getId(), null);
             }
         }
     }

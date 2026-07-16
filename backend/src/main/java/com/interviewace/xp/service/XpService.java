@@ -132,6 +132,7 @@ public class XpService {
         // Bump total sessions counter only on session-tagged events (not generic XP)
         if (reason != null && (reason.startsWith("ai-interview")
                               || reason.startsWith("gd:")
+                              || reason.startsWith("stranger:")
                               || reason.startsWith("pro-session"))) {
             int total = p.getTotalSessions() == null ? 0 : p.getTotalSessions();
             p.setTotalSessions(total + 1);

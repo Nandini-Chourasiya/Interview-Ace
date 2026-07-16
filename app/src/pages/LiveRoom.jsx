@@ -10,7 +10,6 @@ import { PeerMesh, getLocalMedia, getIceServers } from "@/lib/webrtc";
 import { CollabCodeEditor } from "@/components/room/CollabCodeEditor";
 
 const TABS = ["chat", "notes"];
-const LANGS = ["JavaScript", "Python", "Java", "Go", "C++", "TypeScript"];
 
 const initialsOf = (n) => {
   if (!n) return "??";
@@ -43,8 +42,7 @@ export const LiveRoom = () => {
   const [cam, setCam] = useState(false);
   const [tab, setTab] = useState("chat");
   const [panelOpen, setPanelOpen] = useState(true);
-  const [code, setCode] = useState("// Shared coding pad — both participants see edits live.\n\nfunction solution() {\n  \n}\n");
-  const [language, setLanguage] = useState("JavaScript");
+  const [code, setCode] = useState("");
   const [chat, setChat] = useState([]);
   const [msg, setMsg] = useState("");
   const [session, setSession] = useState(null);
@@ -214,7 +212,6 @@ export const LiveRoom = () => {
           if (payload.fromUserId === user?.id) return;
           codeEchoRef.current = true; // mark inbound so onChange doesn't rebroadcast
           setCode(payload.code ?? "");
-          if (payload.language) setLanguage(payload.language);
         });
 
         // Announce that our signal queue is live. If the peer joined first,
@@ -548,13 +545,7 @@ export const LiveRoom = () => {
   const onCodeChange = (value) => {
     setCode(value);
     if (codeEchoRef.current) { codeEchoRef.current = false; return; } // inbound update — don't echo
-    publish(`/app/sessions/${sessionId}/code`, { code: value, language });
-  };
-
-  // Language change is also shared so both participants see the same mode.
-  const changeLanguage = (lang) => {
-    setLanguage(lang);
-    publish(`/app/sessions/${sessionId}/code`, { code, language: lang });
+    publish(`/app/sessions/${sessionId}/code`, { code: value });
   };
 
   const leave = async () => {
@@ -733,13 +724,7 @@ export const LiveRoom = () => {
 
           {view === "code" && (
             <div className="absolute inset-0 p-3">
-              <CollabCodeEditor
-                code={code}
-                onCodeChange={onCodeChange}
-                language={language}
-                onLanguageChange={changeLanguage}
-                languages={LANGS}
-              />
+              <CollabCodeEditor code={code} onCodeChange={onCodeChange} />
               {/* Floating remote tile so the counterpart stays visible while coding.
                   A MediaStream can feed two <video> elements; audio still comes
                   from the (hidden) main grid element. */}

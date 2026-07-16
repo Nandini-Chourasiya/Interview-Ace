@@ -185,16 +185,16 @@ export const StrangerMatch = () => {
               <ChipSingle label="Session type" options={TYPES} value={type} onChange={setType} />
             </div>
 
-            <div className="mt-10 flex items-center justify-between rounded-2xl border border-line bg-bg-elevated p-4">
+            <div className="mt-10 flex flex-col gap-4 rounded-2xl border border-line bg-bg-elevated p-4 lg:flex-row lg:items-center lg:justify-between lg:gap-0">
               <div>
                 <p className="eyebrow text-ink-3">Searching right now</p>
                 <p className="display mt-1 text-[20px]">{liveStats.waiting}</p>
               </div>
-              <div className="hidden lg:block text-right">
+              <div className="lg:text-right">
                 <p className="eyebrow text-ink-3">Online now</p>
                 <p className="display mt-1 text-[20px]">{liveStats.online.toLocaleString()}</p>
               </div>
-              <Button size="lg" onClick={() => setPhase("queue")} iconRight={<Arrow />}>Find a partner</Button>
+              <Button size="lg" onClick={() => setPhase("queue")} iconRight={<Arrow />} className="w-full lg:w-auto">Find a partner</Button>
             </div>
           </div>
         )}

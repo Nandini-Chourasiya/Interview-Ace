@@ -9,10 +9,15 @@ import com.interviewace.session.dto.SessionDto;
 import com.interviewace.user.ProfessionalProfileRepository;
 import com.interviewace.user.domain.ProfessionalProfile;
 import com.interviewace.user.domain.User;
+import com.interviewace.xp.service.XpService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Instant;
 
@@ -20,15 +25,34 @@ import java.time.Instant;
 @Transactional
 public class SessionService {
 
+    private static final Logger log = LoggerFactory.getLogger(SessionService.class);
+
+    /**
+     * XP for finishing a peer (stranger) mock. Both participants interview each
+     * other, so both earn it. Calibrated against the other rewards:
+     * AI interview 50–100 (50 + score/2), GD 80, professional session 100.
+     */
+    static final int STRANGER_XP = 60;
+    /**
+     * XP for finishing a booked session with a verified professional — the
+     * highest-value session. Awarded to the developer only; the professional is
+     * paid for the session rather than earning XP (XP is developer progression,
+     * and professionals have no developer profile to credit).
+     */
+    static final int PROFESSIONAL_XP = 100;
+
     private final MockSessionRepository sessions;
     private final ProfessionalProfileRepository proProfiles;
     private final com.interviewace.payment.PaymentRepository payments;
+    private final XpService xp;
 
     public SessionService(MockSessionRepository sessions, ProfessionalProfileRepository proProfiles,
-                          com.interviewace.payment.PaymentRepository payments) {
+                          com.interviewace.payment.PaymentRepository payments,
+                          XpService xp) {
         this.sessions = sessions;
         this.proProfiles = proProfiles;
         this.payments = payments;
+        this.xp = xp;
     }
 
     @Transactional(readOnly = true)
@@ -53,15 +77,17 @@ public class SessionService {
         return toDto(s);
     }
 
-    /** Mark session as COMPLETED. */
+    /** Mark session as COMPLETED. Awards completion XP exactly once. */
     public SessionDto complete(Long userId, Long sessionId) {
         MockSession s = loadAndValidate(userId, sessionId);
         if (s.getStatus() == SessionStatus.COMPLETED) {
+            // Already finished — never award twice.
             return toDto(s);
         }
         s.setStatus(SessionStatus.COMPLETED);
         s.setEndedAt(Instant.now());
         sessions.save(s);
+        awardCompletionXp(s);
         return toDto(s);
     }
 
@@ -82,6 +108,10 @@ public class SessionService {
                 s.setStatus(SessionStatus.COMPLETED);
                 s.setEndedAt(started.plusSeconds(durationMin * 60L));
                 sessions.save(s);
+                // The meeting is over (auto-ended) — same completion reward as an
+                // explicit end. The IN_PROGRESS→COMPLETED flip means the next
+                // sweep can't pick this session up again, so XP lands once.
+                awardCompletionXp(s);
             }
         }
         for (MockSession s : sessions.findByStatus(SessionStatus.SCHEDULED)) {
@@ -94,6 +124,55 @@ public class SessionService {
     }
 
     /* ─────────────── helpers ─────────────── */
+
+    /**
+     * Completion XP — awarded only once the meeting is actually over, i.e. when a
+     * session transitions to COMPLETED (explicitly via complete(), or when the
+     * stale sweep auto-ends it). Callers must invoke this ONLY on that
+     * transition; a session that is already COMPLETED never reaches here, so XP
+     * cannot be granted twice.
+     *
+     *  - STRANGER      both peers interviewed each other → both earn STRANGER_XP
+     *  - PROFESSIONAL  the developer earns PROFESSIONAL_XP (the pro is paid instead)
+     *  - AI            deliberately excluded: AiReportService awards it when the
+     *                  report is generated, so awarding here would double-count.
+     *
+     * The award is deferred to after-commit so XP can never be granted for a
+     * completion that later rolls back. Failures are logged, never propagated —
+     * ending a session must not fail because of the reward.
+     */
+    private void awardCompletionXp(MockSession s) {
+        SessionType type = s.getSessionType();
+        if (type != SessionType.STRANGER && type != SessionType.PROFESSIONAL) return;
+
+        // Resolve everything up front: the entity may be detached after commit.
+        final Long sessionId = s.getId();
+        final Long devId = s.getDeveloper() == null ? null : s.getDeveloper().getId();
+        final Long oppId = s.getStrangerOpponent() == null ? null : s.getStrangerOpponent().getId();
+        final String domain = s.getDomain() == null || s.getDomain().isBlank() ? "general" : s.getDomain();
+
+        Runnable award = () -> {
+            try {
+                if (type == SessionType.STRANGER) {
+                    if (devId != null) xp.awardXp(devId, STRANGER_XP, "stranger:" + domain);
+                    if (oppId != null) xp.awardXp(oppId, STRANGER_XP, "stranger:" + domain);
+                } else {
+                    if (devId != null) xp.awardXp(devId, PROFESSIONAL_XP, "pro-session:" + domain);
+                }
+            } catch (Exception e) {
+                log.warn("Completion XP award failed for session {}: {}", sessionId, e.getMessage());
+            }
+        };
+
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() { award.run(); }
+            });
+        } else {
+            award.run();
+        }
+    }
 
     private MockSession loadAndValidate(Long userId, Long sessionId) {
         MockSession s = sessions.findById(sessionId)

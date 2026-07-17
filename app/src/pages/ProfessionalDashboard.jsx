@@ -264,7 +264,10 @@ export const ProfessionalDashboard = () => {
   const UPCOMING_SESSIONS = upcomingSessions.map((s) => ({
     id: s.id, with: s.developerName, initials: (s.developerName || "??").split(/\s+/).map(p => p[0]).slice(0, 2).join("").toUpperCase(),
     color: "#d6f33d", domain: s.domain, duration: s.durationMin, status: s.status?.toLowerCase(),
-    date: fmtDateTimeShort(s.scheduledAt), joinable: s.status === "IN_PROGRESS",
+    date: fmtDateTimeShort(s.scheduledAt),
+    // Join lives only while the session window is open: start + duration + 10 min.
+    joinable: s.status === "IN_PROGRESS"
+      && (!s.scheduledAt || Date.now() < new Date(s.scheduledAt).getTime() + ((s.durationMin || 45) + 10) * 60 * 1000),
   }));
 
   const [available, setAvailable] = useState(true);

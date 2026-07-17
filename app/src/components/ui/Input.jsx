@@ -61,6 +61,37 @@ export const Input = forwardRef(
 
 Input.displayName = "Input";
 
+export const Select = forwardRef(({ label, error, hint, className, id, children, ...rest }, ref) => {
+  const inputId = id || rest.name;
+  return (
+    <div className="flex flex-col gap-1.5">
+      {label && <label htmlFor={inputId} className="eyebrow text-ink-3">{label}</label>}
+      <div className={cn(
+        "relative flex items-center rounded-xl border bg-bg-elevated transition-colors",
+        error ? "border-danger" : "border-line focus-within:border-ink-3"
+      )}>
+        <select
+          ref={ref}
+          id={inputId}
+          className={cn(
+            "w-full cursor-pointer appearance-none bg-transparent py-3 pl-3.5 pr-10 text-[14px] text-ink focus:outline-none",
+            className
+          )}
+          {...rest}
+        >
+          {children}
+        </select>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" className="pointer-events-none absolute right-3.5 text-ink-3">
+          <path d="M6 9l6 6 6-6" />
+        </svg>
+      </div>
+      {(error || hint) && <p className={cn("text-[12px] leading-[1.4]", error ? "text-danger" : "text-ink-3")}>{error || hint}</p>}
+    </div>
+  );
+});
+
+Select.displayName = "Select";
+
 export const Textarea = forwardRef(({ label, error, hint, rows = 4, className, id, ...rest }, ref) => {
   const inputId = id || rest.name;
   return (

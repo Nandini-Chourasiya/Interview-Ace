@@ -38,6 +38,9 @@ public class PaymentService {
 
     private static final Logger log = LoggerFactory.getLogger(PaymentService.class);
 
+    /** Minutes before the scheduled start when the payment window closes. */
+    public static final int PAY_DEADLINE_MIN = 5;
+
     private final PaymentRepository payments;
     private final MockSessionRepository sessions;
     private final ProfessionalProfileRepository proProfiles;
@@ -83,6 +86,14 @@ public class PaymentService {
         }
         if (s.getProfessional() == null) {
             throw ApiException.badRequest("Session has no professional");
+        }
+        // Payments are accepted only until 5 minutes before the scheduled start —
+        // after that the auto-cancel sweep reclaims the unpaid slot.
+        if (s.getScheduledAt() != null
+            && Instant.now().isAfter(s.getScheduledAt().minusSeconds(PAY_DEADLINE_MIN * 60L))) {
+            throw ApiException.badRequest(
+                "The payment window has closed — sessions must be paid at least "
+                + PAY_DEADLINE_MIN + " minutes before they start");
         }
 
         ProfessionalProfile pro = proProfiles.findById(s.getProfessional().getId())

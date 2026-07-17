@@ -7,6 +7,7 @@ import { FileDropzone } from "@/components/ui/FileDropzone";
 import { useAuth } from "@/lib/auth";
 import { api } from "@/lib/api";
 import { setRole as persistRole } from "@/hooks/useRole";
+import { passwordErrors, PASSWORD_HINT } from "@/lib/password";
 
 const BASE_SKILLS = ["JavaScript", "TypeScript", "Python", "Java", "Go", "Rust", "C++", "React", "Next.js", "Node.js", "Vue", "Svelte", "PostgreSQL", "MongoDB", "Redis", "AWS", "GCP", "Kubernetes", "Docker", "GraphQL", "REST", "System Design", "DSA", "Machine Learning", "NLP", "Computer Vision"];
 const DOMAINS = ["Frontend", "Backend", "Full-stack", "Mobile", "DevOps", "ML/AI", "Data", "Systems", "Security"];
@@ -232,7 +233,7 @@ const Step1 = ({ data, update }) => (
     {!data.authed && (
       <>
         <Input label="Email *" type="email" placeholder="arjun@example.com" value={data.email || ""} onChange={(e) => update({ email: e.target.value })} />
-        <Input label="Password * (min 8 chars)" type="password" placeholder="••••••••" value={data.password || ""} onChange={(e) => update({ password: e.target.value })} />
+        <Input label="Password *" type="password" placeholder="••••••••" value={data.password || ""} onChange={(e) => update({ password: e.target.value })} hint={PASSWORD_HINT} />
       </>
     )}
     <Input label="Phone (optional)" placeholder="9876543210" inputMode="numeric" maxLength={10} value={data.phone || ""} onChange={(e) => update({ phone: e.target.value })} />
@@ -374,8 +375,7 @@ const validateStep1 = (d) => {
   if (!d.authed) {
     if (!d.email?.trim()) errs.push("Email is required");
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.email)) errs.push("Enter a valid email address");
-    if (!d.password) errs.push("Password is required");
-    else if (d.password.length < 8) errs.push("Password must be at least 8 characters");
+    errs.push(...passwordErrors(d.password));
   }
   // Date of birth: required, and must be a real, non-future date within 16–80.
   if (!d.dob) errs.push("Date of birth is required");

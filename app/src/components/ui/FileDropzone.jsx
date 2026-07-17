@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
 
-export const FileDropzone = ({ label, accept = ".pdf,application/pdf", maxSizeMB = 10, onChange, file }) => {
+export const FileDropzone = ({ label, accept = ".pdf,application/pdf", maxSizeMB = 10, onChange, file, title = "Drop your resume here", subtitle }) => {
   const inputRef = useRef(null);
   const [drag, setDrag] = useState(false);
   const [progress, setProgress] = useState(file ? 100 : 0);
@@ -15,16 +15,21 @@ export const FileDropzone = ({ label, accept = ".pdf,application/pdf", maxSizeMB
     return () => URL.revokeObjectURL(url);
   }, [file]);
 
+  // The file is committed immediately — the progress bar is purely cosmetic.
+  // (A timer, not requestAnimationFrame: rAF pauses in background tabs, which
+  // used to silently drop the file if the user switched away mid-animation.)
+  const timerRef = useRef(null);
+  useEffect(() => () => clearInterval(timerRef.current), []);
   const simulateUpload = (f) => {
-    setProgress(0);
+    onChange?.(f);
+    setProgress(1);
+    clearInterval(timerRef.current);
     const start = performance.now();
-    const tick = (t) => {
-      const p = Math.min(100, ((t - start) / 1400) * 100);
+    timerRef.current = setInterval(() => {
+      const p = Math.min(100, ((performance.now() - start) / 900) * 100);
       setProgress(p);
-      if (p < 100) requestAnimationFrame(tick);
-      else onChange?.(f);
-    };
-    requestAnimationFrame(tick);
+      if (p >= 100) clearInterval(timerRef.current);
+    }, 60);
   };
 
   const handleFiles = (files) => {
@@ -81,8 +86,8 @@ export const FileDropzone = ({ label, accept = ".pdf,application/pdf", maxSizeMB
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg>
             </div>
             <div>
-              <p className="display text-[18px] text-ink">Drop your resume here</p>
-              <p className="mt-1 text-[13px] text-ink-3">PDF, max {maxSizeMB}MB · We&rsquo;ll extract skills + role automatically</p>
+              <p className="display text-[18px] text-ink">{title}</p>
+              <p className="mt-1 text-[13px] text-ink-3">{subtitle || <>PDF, max {maxSizeMB}MB · We&rsquo;ll extract skills + role automatically</>}</p>
             </div>
           </>
         )}

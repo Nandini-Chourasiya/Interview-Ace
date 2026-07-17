@@ -70,6 +70,11 @@ public class ProfessionalProfile extends BaseEntity {
     @Column(nullable = false)
     private boolean available = true;
 
+    // Signup creates an empty profile row up front; only profiles whose owner
+    // finished the onboarding wizard surface in the admin directory.
+    @Column(name = "onboarding_completed", nullable = false)
+    private boolean onboardingCompleted = false;
+
     @Column(name = "razorpay_account_id", length = 100)
     private String razorpayAccountId;
 
@@ -138,6 +143,8 @@ public class ProfessionalProfile extends BaseEntity {
     public void setVerified(boolean verified) { this.verified = verified; }
     public boolean isAvailable() { return available; }
     public void setAvailable(boolean available) { this.available = available; }
+    public boolean isOnboardingCompleted() { return onboardingCompleted; }
+    public void setOnboardingCompleted(boolean onboardingCompleted) { this.onboardingCompleted = onboardingCompleted; }
     public com.interviewace.verification.domain.VerificationStatus getVerificationStatus() { return verificationStatus; }
     public void setVerificationStatus(com.interviewace.verification.domain.VerificationStatus verificationStatus) { this.verificationStatus = verificationStatus; }
     public java.time.Instant getVerifiedAt() { return verifiedAt; }

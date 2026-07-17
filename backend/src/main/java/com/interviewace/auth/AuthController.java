@@ -49,10 +49,16 @@ public class AuthController {
 
     public record ForgotPasswordRequest(@jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Email String email) {}
     public record ResetPasswordRequest(@jakarta.validation.constraints.NotBlank String token,
-                                       @jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(min = 8, max = 100) String newPassword) {}
+                                       @jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(min = 8, max = 100)
+                                       @jakarta.validation.constraints.Pattern(regexp = com.interviewace.auth.dto.SignupRequest.PASSWORD_COMPLEXITY,
+                                                                               message = com.interviewace.auth.dto.SignupRequest.PASSWORD_MESSAGE)
+                                       String newPassword) {}
     public record VerifyEmailRequest(@jakarta.validation.constraints.NotBlank String token) {}
     public record ChangePasswordRequest(@jakarta.validation.constraints.NotBlank String currentPassword,
-                                        @jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(min = 8, max = 100) String newPassword) {}
+                                        @jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(min = 8, max = 100)
+                                        @jakarta.validation.constraints.Pattern(regexp = com.interviewace.auth.dto.SignupRequest.PASSWORD_COMPLEXITY,
+                                                                                message = com.interviewace.auth.dto.SignupRequest.PASSWORD_MESSAGE)
+                                        String newPassword) {}
 
     /** Always 204 — never reveals whether the email exists. */
     @PostMapping("/forgot-password")

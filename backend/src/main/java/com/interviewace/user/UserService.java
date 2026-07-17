@@ -21,17 +21,20 @@ public class UserService {
     private final DeveloperProfileRepository devProfiles;
     private final ProfessionalProfileRepository proProfiles;
     private final com.interviewace.skill.SkillService skills;
+    private final com.interviewace.domaincatalog.DomainService domainCatalog;
     private final com.interviewace.verification.service.VerificationService verification;
 
     public UserService(UserRepository users,
                        DeveloperProfileRepository devProfiles,
                        ProfessionalProfileRepository proProfiles,
                        com.interviewace.skill.SkillService skills,
+                       com.interviewace.domaincatalog.DomainService domainCatalog,
                        com.interviewace.verification.service.VerificationService verification) {
         this.users = users;
         this.devProfiles = devProfiles;
         this.proProfiles = proProfiles;
         this.skills = skills;
+        this.domainCatalog = domainCatalog;
         this.verification = verification;
     }
 
@@ -120,6 +123,9 @@ public class UserService {
             if (req.experienceYears() != null) p.setExperienceYears(req.experienceYears());
             if (req.hourlyRatePaise() != null) p.setHourlyRatePaise(req.hourlyRatePaise());
             if (req.available() != null) p.setAvailable(req.available());
+            // One-way latch: once onboarding is done the profile stays visible
+            // to admins — later partial edits can't hide it again.
+            if (Boolean.TRUE.equals(req.onboardingCompleted())) p.setOnboardingCompleted(true);
             if (req.linkedinUrl() != null) p.setLinkedinUrl(req.linkedinUrl().trim());
             if (req.githubUrl() != null) p.setGithubUrl(req.githubUrl().trim());
             if (req.portfolioUrl() != null) p.setPortfolioUrl(req.portfolioUrl().trim());
@@ -152,9 +158,10 @@ public class UserService {
             proProfiles.save(p);
         }
         users.save(u);
-        // Persist any new skills into the shared catalog so future users see
-        // them as suggestions (custom skills become permanent, not session-only).
+        // Persist any new skills/domains into the shared catalogs so future
+        // users see them as suggestions (custom entries become permanent).
         if (req.skills() != null) skills.addAll(req.skills());
+        if (req.domains() != null) domainCatalog.addAll(req.domains());
         return me(userId);
     }
 

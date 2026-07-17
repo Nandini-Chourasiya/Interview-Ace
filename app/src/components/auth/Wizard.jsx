@@ -83,8 +83,14 @@ export const Wizard = ({ steps, initialData = {}, onComplete, role }) => {
         await onComplete?.(data);
         setCompleted(true); // success — drop the unsaved-changes guard
       } catch (e) {
-        const msg = e?.message || "Could not complete onboarding";
-        setErrors([msg]);
+        // A backend validation 400 carries per-field details — surface those
+        // instead of the generic "Validation failed" so the user can fix them.
+        const fieldErrs = Array.isArray(e?.details?.details)
+          ? e.details.details
+              .filter((f) => f && (f.field || f.error))
+              .map((f) => (f.field ? `${f.field}: ${f.error || "invalid"}` : f.error))
+          : null;
+        setErrors(fieldErrs?.length ? fieldErrs : [e?.message || "Could not complete onboarding"]);
         window.scrollTo({ top: 0, behavior: "smooth" });
       } finally {
         setSubmitting(false);

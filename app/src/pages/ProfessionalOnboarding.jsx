@@ -1,18 +1,36 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Wizard } from "@/components/auth/Wizard";
 import { Input, Textarea } from "@/components/ui/Input";
 import { ChipMultiSelect, ChipSingle, Chip } from "@/components/ui/ChipSelect";
+import { FileDropzone } from "@/components/ui/FileDropzone";
 import { useAuth } from "@/lib/auth";
 import { api } from "@/lib/api";
 import { setRole as persistRole } from "@/hooks/useRole";
+import { passwordErrors, PASSWORD_HINT } from "@/lib/password";
 
 const BASE_SKILLS = ["JavaScript", "TypeScript", "Python", "Java", "Go", "Rust", "C++", "React", "Next.js", "Node.js", "PostgreSQL", "Redis", "AWS", "Kubernetes", "System Design", "Distributed", "ML", "NLP"];
-const DOMAINS = ["Frontend", "Backend", "Full-stack", "Mobile", "DevOps", "ML/AI", "Data", "Systems", "Product", "Design"];
-const INTERVIEW_TYPES = ["Technical", "System Design", "Behavioral", "HR", "Mock", "Coding"];
+const BASE_DOMAINS = ["Frontend", "Backend", "Full-stack", "Mobile", "DevOps", "ML/AI", "Data", "Systems", "Product", "Design", "HR"];
 const LANGUAGES = ["English", "Hindi", "Tamil", "Telugu", "Bengali", "Marathi", "Kannada"];
 const DURATIONS = ["30 min", "45 min", "60 min", "90 min"];
-const EXP = ["3–5 yrs", "5–8 yrs", "8–12 yrs", "12+ yrs"];
+const EXP = ["1–3 yrs", "3–5 yrs", "5–8 yrs", "8–12 yrs", "12+ yrs"];
+
+// Employment proofs accepted by the verification system (any ONE is required).
+const PROOF_TYPES = [
+  { value: "COMPANY_ID", label: "Company ID card" },
+  { value: "OFFER_LETTER", label: "Offer letter" },
+  { value: "EXPERIENCE_LETTER", label: "Experience letter" },
+  { value: "RELIEVING_LETTER", label: "Relieving letter" },
+  { value: "SALARY_SLIP", label: "Salary slip" },
+  { value: "OFFICIAL_EMAIL", label: "Official email proof" },
+];
+
+// Current month in the YYYY-MM format <input type="month"> uses (local time).
+const CURRENT_MONTH = (() => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+})();
+
 
 // ─── Profile photo upload helper ─────────────────────────────────────────────
 const PhotoUpload = ({ value, onChange }) => {
@@ -72,16 +90,18 @@ const PhotoUpload = ({ value, onChange }) => {
   );
 };
 
-// ─── Skills with manual add ───────────────────────────────────────────────────
-const SkillsSelect = ({ value = [], onChange, skillPool, onAddCustomSkill, label = "Your strongest skills", min = 5, max = 10 }) => {
+// ─── Chip pool with manual add (used for skills and domains) ─────────────────
+const SkillsSelect = ({ value = [], onChange, skillPool, onAddCustomSkill, label = "Your strongest skills", min = 5, max = 10, sublabel, placeholder = "Type a skill not listed above and press Enter…", maxLen = 80 }) => {
   const [inputVal, setInputVal] = useState("");
 
   const handleAdd = () => {
-    const trimmed = inputVal.trim();
+    const trimmed = inputVal.trim().slice(0, maxLen);
     if (!trimmed) return;
     const normalized = trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
-    if (!skillPool.includes(normalized)) onAddCustomSkill(normalized);
-    if (!value.includes(normalized)) onChange([...value, normalized]);
+    const existing = skillPool.find((s) => s.toLowerCase() === normalized.toLowerCase());
+    const finalName = existing || normalized;
+    if (!existing) onAddCustomSkill(normalized);
+    if (!value.includes(finalName) && (!max || value.length < max)) onChange([...value, finalName]);
     setInputVal("");
   };
 
@@ -100,7 +120,7 @@ const SkillsSelect = ({ value = [], onChange, skillPool, onAddCustomSkill, label
           {value.length}/{max} {!minMet && `· need ${min - value.length} more`}
         </span>
       </div>
-      <p className="text-[12px] text-ink-3 -mt-1">Pick at least {min} skills you'd genuinely interview someone on.</p>
+      <p className="text-[12px] text-ink-3 -mt-1">{sublabel || `Pick at least ${min} skills you'd genuinely interview someone on.`}</p>
       <div className="flex flex-wrap gap-2">
         {skillPool.map((skill) => (
           <Chip key={skill} active={value.includes(skill)} onClick={() => toggle(skill)}>
@@ -117,7 +137,8 @@ const SkillsSelect = ({ value = [], onChange, skillPool, onAddCustomSkill, label
           value={inputVal}
           onChange={(e) => setInputVal(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); handleAdd(); } }}
-          placeholder="Type a skill not listed above and press Enter…"
+          placeholder={placeholder}
+          maxLength={maxLen}
           className="flex-1 bg-transparent text-[13px] text-ink outline-none placeholder:text-ink-4"
         />
         {inputVal.trim() && (
@@ -138,7 +159,7 @@ const Step1 = ({ data, update }) => (
     {!data.authed && (
       <>
         <Input label="Email *" type="email" placeholder="priya@example.com" value={data.email || ""} onChange={(e) => update({ email: e.target.value })} />
-        <Input label="Password * (min 8 chars)" type="password" placeholder="••••••••" value={data.password || ""} onChange={(e) => update({ password: e.target.value })} />
+        <Input label="Password *" type="password" placeholder="••••••••" value={data.password || ""} onChange={(e) => update({ password: e.target.value })} hint={PASSWORD_HINT} />
       </>
     )}
     <Input label="City *" placeholder="Bengaluru" value={data.city || ""} onChange={(e) => update({ city: e.target.value })} />
@@ -150,7 +171,7 @@ const Step2 = ({ data, update }) => (
   <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
     <Input label="Current company *" placeholder="Stripe" value={data.company || ""} onChange={(e) => update({ company: e.target.value })} />
     <Input label="Current designation *" placeholder="Staff Software Engineer" value={data.designation || ""} onChange={(e) => update({ designation: e.target.value })} />
-    <Input label="Started at company (month/year) *" placeholder="Feb 2022" value={data.companyStart || ""} onChange={(e) => update({ companyStart: e.target.value })} />
+    <Input label="Started at company *" type="month" max={CURRENT_MONTH} value={data.companyStart || ""} onChange={(e) => update({ companyStart: e.target.value })} hint="Pick the month and year you joined — future dates aren't allowed." />
     <div className="lg:col-span-2"><ChipSingle label="Total experience *" options={EXP} value={data.experience} onChange={(v) => update({ experience: v })} /></div>
     <Textarea className="lg:col-span-2" label="Previous companies (optional)" rows={4} placeholder="Datadog (2019–2022), Square (2017–2019)…" value={data.prevCompanies || ""} onChange={(e) => update({ prevCompanies: e.target.value })} />
   </div>
@@ -158,6 +179,27 @@ const Step2 = ({ data, update }) => (
 
 const Step3 = ({ data, update }) => {
   const [skillPool, setSkillPool] = useState(BASE_SKILLS);
+  const [domainPool, setDomainPool] = useState(BASE_DOMAINS);
+
+  // Load the shared, persistent skill/domain catalogs so custom entries added
+  // by earlier users appear as suggestions. Public endpoints — work before the
+  // new user has signed up. Falls back to the built-in lists on any error.
+  useEffect(() => {
+    let cancelled = false;
+    const merge = (base, list) => {
+      const seen = new Set(base.map((s) => s.toLowerCase()));
+      const extra = (list || []).filter((s) => s && !seen.has(String(s).toLowerCase()));
+      return extra.length ? [...base, ...extra] : base;
+    };
+    api.get("/api/public/skills")
+      .then((list) => { if (!cancelled && Array.isArray(list)) setSkillPool(merge(BASE_SKILLS, list)); })
+      .catch(() => {});
+    api.get("/api/public/domains")
+      .then((list) => { if (!cancelled && Array.isArray(list)) setDomainPool(merge(BASE_DOMAINS, list)); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, []);
+
   return (
     <div className="flex flex-col gap-8">
       <SkillsSelect
@@ -165,17 +207,21 @@ const Step3 = ({ data, update }) => {
         value={data.skills || []}
         onChange={(v) => update({ skills: v })}
         skillPool={skillPool}
-        onAddCustomSkill={(s) => setSkillPool((p) => [...p, s])}
+        onAddCustomSkill={(s) => setSkillPool((p) => (p.includes(s) ? p : [...p, s]))}
         min={2}
-        max={10}
+        max={15}
       />
-      <ChipMultiSelect
-        label="Domains you'll interview in *"
-        options={DOMAINS}
+      <SkillsSelect
+        label="Domains you'll interview in"
+        sublabel="Pick 2–4 domains. Don't see yours? Add it below — it becomes a suggestion for everyone."
+        placeholder="Type a domain not listed above and press Enter…"
         value={data.domains || []}
         onChange={(v) => update({ domains: v })}
+        skillPool={domainPool}
+        onAddCustomSkill={(s) => setDomainPool((p) => (p.includes(s) ? p : [...p, s]))}
+        min={2}
         max={4}
-        hint="Pick 2–4 domains"
+        maxLen={40}
       />
     </div>
   );
@@ -183,19 +229,15 @@ const Step3 = ({ data, update }) => {
 
 const Step4 = ({ data, update }) => (
   <div className="flex flex-col gap-8">
-    <ChipMultiSelect label="Interview types you'll conduct *" options={INTERVIEW_TYPES} value={data.interviewTypes || []} onChange={(v) => update({ interviewTypes: v })} />
     <ChipMultiSelect label="Session durations you'll offer *" options={DURATIONS} value={data.durations || []} onChange={(v) => update({ durations: v })} />
     <ChipMultiSelect label="Languages you can interview in *" options={LANGUAGES} value={data.languages || []} onChange={(v) => update({ languages: v })} />
   </div>
 );
 
 const Step5 = ({ data, update }) => (
-  <div className="flex flex-col gap-8">
-    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-      <Input label="Hourly rate (INR) *" type="number" placeholder="1500" value={data.rate || ""} onChange={(e) => update({ rate: e.target.value })} hint="Most pros charge ₹800–₹3000/hr." />
-      <Input label="Max sessions per week *" type="number" placeholder="10" value={data.maxPerWeek || ""} onChange={(e) => update({ maxPerWeek: e.target.value })} />
-    </div>
-    <AvailabilityGrid value={data.availability || {}} onChange={(v) => update({ availability: v })} />
+  <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+    <Input label="Hourly rate (INR) *" type="number" placeholder="1500" value={data.rate || ""} onChange={(e) => update({ rate: e.target.value })} hint="Most pros charge ₹800–₹3000/hr." />
+    <Input label="Max sessions per week *" type="number" placeholder="10" value={data.maxPerWeek || ""} onChange={(e) => update({ maxPerWeek: e.target.value })} />
   </div>
 );
 
@@ -212,9 +254,35 @@ const Step6 = ({ data, update }) => (
     </div>
     <Input label="GitHub URL (optional)" placeholder="https://github.com/..." value={data.github || ""} onChange={(e) => update({ github: e.target.value })} />
     <Input label="Personal site (optional)" placeholder="https://..." value={data.site || ""} onChange={(e) => update({ site: e.target.value })} />
+    <div className="lg:col-span-2">
+      <FileDropzone
+        label="Resume *"
+        accept=".pdf,image/*"
+        file={data.resumeFile || null}
+        onChange={(f) => update({ resumeFile: f })}
+        title="Drop your resume here"
+        subtitle="PDF or image, max 10MB · Reviewed by an admin, visible only to you and admins"
+      />
+    </div>
+    <div className="lg:col-span-2 flex flex-col gap-4">
+      <ChipSingle
+        label="Employment proof type *"
+        options={PROOF_TYPES}
+        value={data.proofType}
+        onChange={(v) => update({ proofType: v })}
+      />
+      <FileDropzone
+        label="Employment proof *"
+        accept=".pdf,image/*"
+        file={data.proofFile || null}
+        onChange={(f) => update({ proofFile: f })}
+        title="Drop your employment proof here"
+        subtitle="Any one proof of current employment · PDF or image, max 10MB · Salary figures may be redacted"
+      />
+    </div>
     <div className="lg:col-span-2 rounded-2xl border border-line bg-bg-tinted/40 p-5">
       <p className="eyebrow text-warning">VERIFICATION</p>
-      <p className="mt-2 text-[14px] text-ink-2">After you submit, our team manually verifies your LinkedIn, current employer, and runs a 30-minute bench test. ~60% of applicants pass. We'll email you within 3 business days.</p>
+      <p className="mt-2 text-[14px] text-ink-2">After you submit, our team manually verifies your LinkedIn, current employer, and your documents. ~60% of applicants pass. We'll email you within 3 business days.</p>
     </div>
   </div>
 );
@@ -222,7 +290,6 @@ const Step6 = ({ data, update }) => (
 const Step7 = ({ data, update }) => (
   <div className="flex flex-col gap-6">
     <Textarea label="About you *" rows={6} placeholder="Tell candidates what they'll get from a session with you. Be specific. (200–500 chars)" value={data.bio || ""} onChange={(e) => update({ bio: e.target.value })} hint={`${(data.bio || "").length} / 500`} maxLength={500} />
-    <Textarea label="Sample mock interview style (optional)" rows={5} placeholder="How you typically run a session. What you focus on. What candidates can expect." value={data.style || ""} onChange={(e) => update({ style: e.target.value })} />
   </div>
 );
 
@@ -231,7 +298,7 @@ const Step8 = ({ data, update }) => (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
       <Input label="Bank account holder name *" placeholder="As per PAN" value={data.payoutName || ""} onChange={(e) => update({ payoutName: e.target.value })} />
       <Input label="PAN number *" placeholder="ABCDE1234F" value={data.pan || ""} onChange={(e) => update({ pan: e.target.value })} />
-      <Input label="Account number *" type="text" placeholder="..." value={data.accountNum || ""} onChange={(e) => update({ accountNum: e.target.value })} />
+      <Input label="Account number *" type="text" inputMode="numeric" placeholder="9–19 digits" maxLength={19} value={data.accountNum || ""} onChange={(e) => update({ accountNum: e.target.value.replace(/\D/g, "").slice(0, 19) })} hint="Numbers only, 9–19 digits." />
       <Input label="IFSC code *" placeholder="HDFC0001234" value={data.ifsc || ""} onChange={(e) => update({ ifsc: e.target.value })} />
       <div className="lg:col-span-2">
         <Input label="UPI ID (optional — used instead of the bank account when set)" placeholder="you@upi" value={data.upi || ""} onChange={(e) => update({ upi: e.target.value })} hint="Payout details are verified by an admin before any settlement is paid out." />
@@ -253,55 +320,13 @@ const Step8 = ({ data, update }) => (
             <span className="eyebrow rounded-full bg-bg-tinted px-2 py-0.5 text-warning">PENDING VERIFICATION</span>
           </div>
           <p className="mt-0.5 text-[13px] text-ink-3">{data.headline || data.designation || "Headline"} · {data.company || "Company"}</p>
-          <p className="mt-2 eyebrow text-ink-3">{data.rate ? `₹${data.rate} / hour` : "₹—/hour"} · {(data.interviewTypes || []).length} types · {(data.durations || []).length} durations</p>
+          <p className="mt-2 eyebrow text-ink-3">{data.rate ? `₹${data.rate} / hour` : "₹—/hour"} · {(data.durations || []).length} durations · {(data.languages || []).length} languages</p>
         </div>
       </div>
     </div>
     <p className="text-[13px] text-ink-3">By submitting, you agree to InterviewAce&rsquo;s Professional Partner Terms and the Razorpay payout policy.</p>
   </div>
 );
-
-const AvailabilityGrid = ({ value, onChange }) => {
-  const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-  const slots = ["Morning", "Afternoon", "Evening"];
-  const toggle = (d, s) => {
-    const k = `${d}-${s}`;
-    onChange({ ...value, [k]: !value[k] });
-  };
-  return (
-    <div>
-      <label className="eyebrow text-ink-3 mb-3 block">Weekly availability *</label>
-      <div className="overflow-hidden rounded-2xl border border-line">
-        <div className="grid grid-cols-8 border-b border-line bg-bg-tinted/40">
-          <div className="p-3 text-[11px] text-ink-3" />
-          {days.map((d) => <div key={d} className="border-l border-line p-3 text-center eyebrow text-ink-3">{d}</div>)}
-        </div>
-        {slots.map((s) => (
-          <div key={s} className="grid grid-cols-8 border-b border-line last:border-b-0">
-            <div className="p-3 eyebrow text-ink-3 flex items-center">{s}</div>
-            {days.map((d) => {
-              const k = `${d}-${s}`;
-              const on = !!value[k];
-              return (
-                <button
-                  key={k}
-                  type="button"
-                  onClick={() => toggle(d, s)}
-                  className={`border-l border-line p-3 transition-colors ${on ? "bg-brand-emerald" : "hover:bg-bg-tinted"}`}
-                  aria-label={`${d} ${s}`}
-                >
-                  {on && (
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.5" strokeLinecap="round" className="mx-auto"><path d="M20 6L9 17l-5-5"/></svg>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-};
 
 // ─── Validation functions ─────────────────────────────────────────────────────
 const validateStep1 = (d) => {
@@ -311,8 +336,7 @@ const validateStep1 = (d) => {
   if (!d.authed) {
     if (!d.email?.trim()) errs.push("Email is required");
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.email)) errs.push("Enter a valid email address");
-    if (!d.password) errs.push("Password is required");
-    else if (d.password.length < 8) errs.push("Password must be at least 8 characters");
+    errs.push(...passwordErrors(d.password));
   }
   if (!d.city?.trim()) errs.push("City is required");
   if (!d.photoUrl) errs.push("Please upload a profile photo");
@@ -324,6 +348,8 @@ const validateStep2 = (d) => {
   if (!d.company?.trim()) errs.push("Current company is required");
   if (!d.designation?.trim()) errs.push("Current designation is required");
   if (!d.companyStart?.trim()) errs.push("Company start date is required");
+  else if (!/^\d{4}-\d{2}$/.test(d.companyStart)) errs.push("Pick the company start month from the calendar");
+  else if (d.companyStart > CURRENT_MONTH) errs.push("Company start date can't be in the future");
   if (!d.experience) errs.push("Please select your total experience");
   return errs;
 };
@@ -337,7 +363,6 @@ const validateStep3 = (d) => {
 
 const validateStep4 = (d) => {
   const errs = [];
-  if (!d.interviewTypes || d.interviewTypes.length < 1) errs.push("Select at least one interview type");
   if (!d.durations || d.durations.length < 1) errs.push("Select at least one session duration");
   if (!d.languages || d.languages.length < 1) errs.push("Select at least one language");
   return errs;
@@ -347,8 +372,6 @@ const validateStep5 = (d) => {
   const errs = [];
   if (!d.rate || Number(d.rate) <= 0) errs.push("Hourly rate is required");
   if (!d.maxPerWeek || Number(d.maxPerWeek) <= 0) errs.push("Max sessions per week is required");
-  const slots = Object.values(d.availability || {}).filter(Boolean);
-  if (slots.length < 1) errs.push("Select at least one availability slot in the grid");
   return errs;
 };
 
@@ -356,6 +379,9 @@ const validateStep6 = (d) => {
   const errs = [];
   if (!d.linkedin?.trim()) errs.push("LinkedIn URL is required");
   else if (!d.linkedin.includes("linkedin.com")) errs.push("Enter a valid LinkedIn URL (e.g. https://linkedin.com/in/...)");
+  if (!d.resumeFile) errs.push("Please upload your resume");
+  if (!d.proofType) errs.push("Select which employment proof you're uploading");
+  if (!d.proofFile) errs.push("Please upload an employment verification document");
   return errs;
 };
 
@@ -371,8 +397,12 @@ const validateStep8 = (d) => {
   if (!d.payoutName?.trim()) errs.push("Account holder name is required");
   if (!d.pan?.trim()) errs.push("PAN number is required");
   else if (!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(d.pan.toUpperCase())) errs.push("Enter a valid PAN number (e.g. ABCDE1234F)");
-  if (!d.accountNum?.trim()) errs.push("Account number is required");
+  // Mirror the backend's UpdateProfileRequest patterns so submission can't 400.
+  const acct = (d.accountNum || "").replace(/\s+/g, "");
+  if (!acct) errs.push("Account number is required");
+  else if (!/^\d{9,19}$/.test(acct)) errs.push("Account number must be 9–19 digits (numbers only)");
   if (!d.ifsc?.trim()) errs.push("IFSC code is required");
+  else if (!/^[A-Za-z]{4}0[A-Za-z0-9]{6}$/.test(d.ifsc.trim())) errs.push("Enter a valid IFSC code (e.g. HDFC0001234)");
   return errs;
 };
 
@@ -381,8 +411,8 @@ const STEPS = [
   { eyebrow: "01 · Identity", title: "Who are you?", subtitle: "The basics. This is what developers see when they find you.", component: Step1, validate: validateStep1 },
   { eyebrow: "02 · Experience", title: "Where have you worked?", subtitle: "We verify current employer manually. Be precise.", component: Step2, validate: validateStep2 },
   { eyebrow: "03 · Skills", title: "What do you interview on?", subtitle: "Pick skills you'd actually catch a candidate faking.", component: Step3, validate: validateStep3 },
-  { eyebrow: "04 · Format", title: "How will you run sessions?", subtitle: "Interview types, durations, and languages.", component: Step4, validate: validateStep4 },
-  { eyebrow: "05 · Pricing & availability", title: "What's your bench?", subtitle: "Set your rate and the slots you'll actually keep.", component: Step5, validate: validateStep5 },
+  { eyebrow: "04 · Format", title: "How will you run sessions?", subtitle: "Session durations and languages.", component: Step4, validate: validateStep4 },
+  { eyebrow: "05 · Pricing", title: "What's your bench?", subtitle: "Set your rate and your weekly session cap.", component: Step5, validate: validateStep5 },
   { eyebrow: "06 · Verification", title: "Prove you're real.", subtitle: "We check LinkedIn, employer, and a paid bench test before activation.", component: Step6, validate: validateStep6 },
   { eyebrow: "07 · Bio", title: "Why should they pick you?", subtitle: "Specifics beat superlatives. What do you actually do better?", component: Step7, validate: validateStep7 },
   { eyebrow: "08 · Payout", title: "Where do payouts go?", subtitle: "Razorpay deposits earnings within 48 hours of session completion.", component: Step8, validate: validateStep8 },
@@ -441,32 +471,37 @@ export const ProfessionalOnboarding = () => {
       portfolioUrl: data.site || undefined,
       skills: skillsArr.length ? skillsArr : undefined,
       languages: langsArr.length ? langsArr : undefined,
+      // Every selected domain — custom ones are persisted into the shared
+      // catalog so they show up as suggestions for future users.
+      domains: Array.isArray(data.domains) && data.domains.length ? data.domains : undefined,
       // Payout destination (step 8) — persisted for admin-verified manual settlements.
       accountHolderName: data.payoutName || undefined,
-      bankAccountNumber: data.accountNum || undefined,
-      bankIfsc: data.ifsc || undefined,
+      bankAccountNumber: (data.accountNum || "").replace(/\s+/g, "") || undefined,
+      bankIfsc: (data.ifsc || "").trim().toUpperCase() || undefined,
       upiId: (data.upi && data.upi.trim()) || undefined,
       preferredPayoutMethod: data.upi && data.upi.trim() ? "UPI" : "BANK",
+      // Marks the wizard as finished — only now does the profile become
+      // visible in the admin directory.
+      onboardingCompleted: true,
     });
 
-    // Persist the weekly availability grid ("Mon-Morning": true) as real
-    // hourly slots so the Schedule + Profile availability views show them.
-    try {
-      const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-      const SLOT_HOURS = { Morning: [9, 10, 11], Afternoon: [14, 15, 16], Evening: [18, 19, 20] };
-      const slots = [];
-      for (const [key, on] of Object.entries(data.availability || {})) {
-        if (!on) continue;
-        const [day, slot] = key.split("-");
-        const di = DAYS.indexOf(day);
-        if (di < 0 || !SLOT_HOURS[slot]) continue;
-        for (const hour of SLOT_HOURS[slot]) slots.push({ day: di, hour, status: "AVAILABLE" });
-      }
-      if (slots.length) await api.put("/api/me/availability", { slots });
-    } catch { /* availability can be set later from Schedule */ }
     if (data.photoFile || data.avatarFile) {
       try { await api.upload("/api/me/avatar", data.photoFile || data.avatarFile); } catch {}
     }
+
+    // Upload the verification documents from step 6 and submit for review so
+    // the admin sees the profile with its resume + employment proof attached.
+    // Best-effort: a failed upload never strands the new account — documents
+    // can be re-uploaded from the dashboard's verification card.
+    try {
+      if (data.resumeFile) {
+        await api.upload("/api/verification/documents", data.resumeFile, "file", { type: "RESUME" });
+      }
+      if (data.proofFile) {
+        await api.upload("/api/verification/documents", data.proofFile, "file", { type: data.proofType || "OTHER" });
+      }
+      await api.post("/api/verification/submit");
+    } catch { /* resubmit available from the dashboard */ }
     // Trigger verification email on first onboarding completion
     try { await api.post("/api/auth/send-verification"); } catch {}
 

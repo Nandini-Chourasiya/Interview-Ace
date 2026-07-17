@@ -4,11 +4,12 @@ import { AuthLayout } from "@/components/auth/AuthLayout";
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
 import { api, ApiError } from "@/lib/api";
+import { passwordError } from "@/lib/password";
 
 const validate = ({ password, confirm }) => {
   const e = {};
-  if (!password) e.password = "Password is required";
-  else if (password.length < 8) e.password = "Min 8 characters";
+  const pwErr = passwordError(password);
+  if (pwErr) e.password = pwErr;
   if (!confirm) e.confirm = "Please confirm your password";
   else if (confirm !== password) e.confirm = "Passwords don't match";
   return e;
@@ -72,7 +73,7 @@ export const ResetPassword = () => {
     <AuthLayout
       eyebrow="Reset password"
       headline={<>Set a new password.<br /><span className="opacity-55">Make it memorable.</span></>}
-      subline="Your new password must be at least 8 characters long."
+      subline="Min 8 characters with an uppercase letter, a lowercase letter, and a special character."
       brandColor="var(--color-brand-lime)"
     >
       {done ? (
@@ -91,7 +92,7 @@ export const ResetPassword = () => {
           </div>
 
           <form onSubmit={submit} className="flex flex-col gap-4">
-            <Input label="New password" name="password" type="password" placeholder="Min 8 characters" autoComplete="new-password" value={form.password} onChange={update("password")} error={errors.password} />
+            <Input label="New password" name="password" type="password" placeholder="Min 8 chars, Aa + special" autoComplete="new-password" value={form.password} onChange={update("password")} error={errors.password} />
             <Input label="Confirm password" name="confirm" type="password" placeholder="Repeat your password" autoComplete="new-password" value={form.confirm} onChange={update("confirm")} error={errors.confirm} />
             {serverError && (
               <div className="rounded-xl border border-danger/40 bg-danger/8 px-4 py-3 text-[13px] text-danger">{serverError}</div>

@@ -11,6 +11,7 @@ import { toast } from "@/components/ui/Toast";
 import { useConfirm } from "@/components/ui/Modal";
 import { useAuth } from "@/lib/auth";
 import { api, ApiError } from "@/lib/api";
+import { passwordError } from "@/lib/password";
 
 const SECTIONS = ["Profile", "Account", "Notifications", "Billing", "Danger zone"];
 
@@ -241,6 +242,9 @@ export const Settings = () => {
         && (!payout.accountHolderName.trim() || !payout.bankAccountNumber.trim() || !payout.bankIfsc.trim())) {
       toast.error("Fill in account holder, account number and IFSC."); return;
     }
+    if (payout.bankAccountNumber.trim() && !/^\d{9,19}$/.test(payout.bankAccountNumber.trim())) {
+      toast.error("Account number must be 9–19 digits."); return;
+    }
     setPayoutSaving(true);
     try {
       // Changing details resets admin verification server-side.
@@ -303,8 +307,8 @@ export const Settings = () => {
   const validatePw = () => {
     const e = {};
     if (!pwForm.current) e.current = "Required";
-    if (!pwForm.next) e.next = "Required";
-    else if (pwForm.next.length < 8) e.next = "Min 8 characters";
+    const nextErr = passwordError(pwForm.next);
+    if (nextErr) e.next = nextErr;
     if (!pwForm.confirm) e.confirm = "Required";
     else if (pwForm.confirm !== pwForm.next) e.confirm = "Passwords don't match";
     return e;
@@ -633,8 +637,8 @@ export const Settings = () => {
                           <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
                             <Input label="Account holder name" value={payout.accountHolderName} placeholder="As per bank records"
                               onChange={(e) => setPayout((f) => ({ ...f, accountHolderName: e.target.value }))} />
-                            <Input label="Account number" value={payout.bankAccountNumber} inputMode="numeric" placeholder="XXXXXXXXXXXX"
-                              onChange={(e) => setPayout((f) => ({ ...f, bankAccountNumber: e.target.value }))} />
+                            <Input label="Account number" value={payout.bankAccountNumber} inputMode="numeric" placeholder="9–19 digits" maxLength={19}
+                              onChange={(e) => setPayout((f) => ({ ...f, bankAccountNumber: e.target.value.replace(/\D/g, "").slice(0, 19) }))} />
                             <Input label="IFSC" value={payout.bankIfsc} placeholder="HDFC0001234"
                               onChange={(e) => setPayout((f) => ({ ...f, bankIfsc: e.target.value }))} />
                           </div>

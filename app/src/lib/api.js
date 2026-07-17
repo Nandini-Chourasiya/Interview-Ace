@@ -197,9 +197,10 @@ export const api = {
   put:    (path, body)  => doFetch(path, { method: "PUT",    body: body == null ? undefined : JSON.stringify(body) }),
   patch:  (path, body)  => doFetch(path, { method: "PATCH",  body: body == null ? undefined : JSON.stringify(body) }),
   del:    (path)        => doFetch(path, { method: "DELETE" }),
-  upload: (path, file, fieldName = "file") => {
+  upload: (path, file, fieldName = "file", extra = {}) => {
     const fd = new FormData();
     fd.append(fieldName, file);
+    for (const [k, v] of Object.entries(extra)) fd.append(k, v);
     return doFetch(path, { method: "POST", body: fd });
   },
 };

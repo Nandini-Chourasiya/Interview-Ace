@@ -65,7 +65,10 @@ public class AdminService {
         }
         var query = em.createQuery(
                 "SELECT u, p FROM User u JOIN ProfessionalProfile p ON p.userId = u.id "
-                + "WHERE u.role = :role " + filter + search + " ORDER BY u.createdAt DESC", Object[].class)
+                // Stub profiles created at signup stay hidden until the wizard
+                // is actually completed.
+                + "WHERE u.role = :role AND p.onboardingCompleted = true " + filter + search
+                + " ORDER BY u.createdAt DESC", Object[].class)
             .setParameter("role", Role.PROFESSIONAL);
         if (hasQ) query.setParameter("q", "%" + q.trim().toLowerCase() + "%");
         return query.getResultList().stream().map(r -> toDto((User) r[0], (ProfessionalProfile) r[1])).toList();

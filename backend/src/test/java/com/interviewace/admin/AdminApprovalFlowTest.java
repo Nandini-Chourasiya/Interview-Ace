@@ -55,6 +55,7 @@ class AdminApprovalFlowTest {
         p.setHeadline("Staff SWE");
         p.setHourlyRatePaise(100000);
         p.setVerified(false);
+        p.setOnboardingCompleted(true); // wizard finished — visible to admins
         proProfiles.save(p);
 
         adminToken = jwt.issueAccessToken(admin);

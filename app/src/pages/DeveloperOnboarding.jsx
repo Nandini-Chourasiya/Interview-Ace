@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Wizard } from "@/components/auth/Wizard";
-import { Input, Textarea } from "@/components/ui/Input";
+import { Input, Textarea, Select } from "@/components/ui/Input";
 import { ChipMultiSelect, ChipSingle, Chip } from "@/components/ui/ChipSelect";
 import { FileDropzone } from "@/components/ui/FileDropzone";
 import { useAuth } from "@/lib/auth";
@@ -12,7 +12,7 @@ import { passwordErrors, PASSWORD_HINT } from "@/lib/password";
 const BASE_SKILLS = ["JavaScript", "TypeScript", "Python", "Java", "Go", "Rust", "C++", "React", "Next.js", "Node.js", "Vue", "Svelte", "PostgreSQL", "MongoDB", "Redis", "AWS", "GCP", "Kubernetes", "Docker", "GraphQL", "REST", "System Design", "DSA", "Machine Learning", "NLP", "Computer Vision"];
 const DOMAINS = ["Frontend", "Backend", "Full-stack", "Mobile", "DevOps", "ML/AI", "Data", "Systems", "Security"];
 const LANGUAGES = ["English", "Hindi", "Tamil", "Telugu", "Bengali", "Marathi", "Kannada", "Spanish", "French", "Mandarin"];
-const QUALIFICATIONS = ["High School", "Diploma", "ITI", "Undergraduate (B.Tech/B.E.)", "BCA", "B.Sc", "B.Com", "BA", "M.Tech", "MCA", "M.Sc", "MBA", "PhD", "Working Professional", "Self-Taught", "Career Switcher", "Bootcamp Graduate", "Other"];
+const DEGREES = ["B.Tech", "B.E.", "BCA", "B.Sc", "B.Com", "BA", "M.Tech", "M.E.", "MCA", "M.Sc", "M.Com", "MA", "MBA", "PGDM", "PhD", "Diploma", "ITI", "Other"];
 const EXP = ["Student", "Fresher (0–1 yr)", "1–3 yrs", "3–5 yrs", "5+ yrs"];
 
 const MIN_SKILLS = 2;
@@ -247,9 +247,16 @@ const Step1 = ({ data, update }) => (
 
 const Step2 = ({ data, update }) => (
   <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-    <div className="lg:col-span-2"><ChipSingle label="Highest qualification *" options={QUALIFICATIONS} value={data.qualification} onChange={(v) => update({ qualification: v })} /></div>
     <Input label="College / institution *" placeholder="IIT Bombay" value={data.college || ""} onChange={(e) => update({ college: e.target.value })} />
-    <Input label="Degree *" placeholder="B.Tech CSE" value={data.degree || ""} onChange={(e) => update({ degree: e.target.value })} />
+    <Select label="Degree *" value={data.degree || ""} onChange={(e) => update({ degree: e.target.value })}>
+      <option value="" disabled>Select your degree…</option>
+      {DEGREES.map((d) => <option key={d} value={d}>{d}</option>)}
+    </Select>
+    {data.degree === "Other" && (
+      <div className="lg:col-span-2">
+        <Input label="Your degree *" placeholder="e.g. B.Des, B.Arch…" maxLength={60} value={data.degreeOther || ""} onChange={(e) => update({ degreeOther: e.target.value })} />
+      </div>
+    )}
     <Input label="Graduation year *" type="number" min={MIN_GRAD_YEAR} max={maxGradYear()} placeholder="2025" value={data.gradYear || ""} onChange={(e) => update({ gradYear: e.target.value })} />
     <Input label="CGPA / Percentage (optional)" placeholder="8.6 or 86%" value={data.cgpa || ""} onChange={(e) => update({ cgpa: e.target.value })} />
     <div className="lg:col-span-2"><ChipSingle label="Experience level *" options={EXP} value={data.experience} onChange={(v) => update({ experience: v })} /></div>
@@ -362,7 +369,7 @@ const Step7 = ({ data, update }) => (
 );
 
 const computeCompleteness = (d) => {
-  const checks = [d.name, d.city, d.email, d.dob, d.qualification, d.college, d.degree, d.gradYear, d.experience, (d.skills || []).length >= MIN_SKILLS, (d.domains || []).length >= MIN_DOMAINS, (d.languages || []).length >= 1, d.linkedin, d.resume, d.bio];
+  const checks = [d.name, d.city, d.email, d.dob, d.college, d.degree && (d.degree !== "Other" || d.degreeOther), d.gradYear, d.experience, (d.skills || []).length >= MIN_SKILLS, (d.domains || []).length >= MIN_DOMAINS, (d.languages || []).length >= 1, d.linkedin, d.resume, d.bio];
   const done = checks.filter(Boolean).length;
   return Math.round((done / checks.length) * 100);
 };
@@ -389,9 +396,9 @@ const validateStep1 = (d) => {
 
 const validateStep2 = (d) => {
   const errs = [];
-  if (!d.qualification) errs.push("Please select your highest qualification");
   if (!d.college?.trim()) errs.push("College / institution is required");
-  if (!d.degree?.trim()) errs.push("Degree is required");
+  if (!d.degree?.trim()) errs.push("Please select your degree");
+  else if (d.degree === "Other" && !d.degreeOther?.trim()) errs.push("Please enter your degree");
   if (!d.gradYear) errs.push("Graduation year is required");
   else { const e = validateGradYear(d.gradYear); if (e) errs.push(e); }
   // CGPA / percentage is optional; validate the format/range when present.

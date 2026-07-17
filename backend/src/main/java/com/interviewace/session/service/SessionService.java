@@ -41,6 +41,12 @@ public class SessionService {
      */
     static final int PROFESSIONAL_XP = 100;
 
+    /** Minutes past scheduled start + duration during which joining is still allowed. */
+    public static final int JOIN_GRACE_MIN = 10;
+
+    /** Non-booked sessions (peer matches etc.) stuck in SCHEDULED are abandoned after this many minutes. */
+    public static final int UNSTARTED_ABANDON_MIN = 5;
+
     private final MockSessionRepository sessions;
     private final ProfessionalProfileRepository proProfiles;
     private final com.interviewace.payment.PaymentRepository payments;
@@ -84,6 +90,16 @@ public class SessionService {
             if (!paid) {
                 throw new ApiException(org.springframework.http.HttpStatus.PAYMENT_REQUIRED,
                     "This session hasn't been paid for yet — complete the payment from My Sessions first");
+            }
+        }
+        // Joining closes at scheduled start + duration + grace, for both
+        // participants — the meeting only lives duration + JOIN_GRACE_MIN.
+        if (s.getSessionType() == SessionType.PROFESSIONAL && s.getScheduledAt() != null
+            && (s.getStatus() == SessionStatus.SCHEDULED || s.getStatus() == SessionStatus.IN_PROGRESS)) {
+            int durationMin = s.getDurationMin() != null ? s.getDurationMin() : 45;
+            Instant joinCloses = s.getScheduledAt().plusSeconds((durationMin + JOIN_GRACE_MIN) * 60L);
+            if (Instant.now().isAfter(joinCloses)) {
+                throw ApiException.badRequest("This session's time window has ended — joining is no longer possible");
             }
         }
         if (s.getStatus() == SessionStatus.SCHEDULED) {
@@ -147,8 +163,11 @@ public class SessionService {
      * Sessions that were never explicitly ended pile up as IN_PROGRESS (user
      * closed the tab mid-call) or stay SCHEDULED forever (never joined) and
      * flood the "Upcoming" tab with stale duplicates. End them automatically:
-     *  - IN_PROGRESS past start + duration + 30min grace → COMPLETED
-     *  - SCHEDULED more than 24h past its scheduled time  → ABANDONED
+     *  - IN_PROGRESS past start + duration + JOIN_GRACE_MIN     → COMPLETED
+     *  - SCHEDULED professional, unpaid at T-5min before start  → CANCELLED
+     *  - SCHEDULED professional, paid but nobody joined before
+     *    the join window closed (start + duration + grace)      → ABANDONED + full refund
+     *  - any other SCHEDULED session nobody joined for 5 min    → ABANDONED
      */
     @org.springframework.scheduling.annotation.Scheduled(fixedDelay = 60_000)
     public void endStaleSessions() {
@@ -156,7 +175,7 @@ public class SessionService {
         for (MockSession s : sessions.findByStatus(SessionStatus.IN_PROGRESS)) {
             Instant started = s.getStartedAt() != null ? s.getStartedAt() : s.getCreatedAt();
             int durationMin = s.getDurationMin() != null ? s.getDurationMin() : 45;
-            if (started != null && started.plusSeconds((durationMin + 30) * 60L).isBefore(now)) {
+            if (started != null && started.plusSeconds((durationMin + JOIN_GRACE_MIN) * 60L).isBefore(now)) {
                 s.setStatus(SessionStatus.COMPLETED);
                 s.setEndedAt(started.plusSeconds(durationMin * 60L));
                 sessions.save(s);
@@ -168,12 +187,76 @@ public class SessionService {
             }
         }
         for (MockSession s : sessions.findByStatus(SessionStatus.SCHEDULED)) {
+            // ── Professional bookings: precise windows around the scheduled time ──
+            if (s.getSessionType() == SessionType.PROFESSIONAL && s.getScheduledAt() != null) {
+                if (now.isAfter(s.getScheduledAt().minusSeconds(
+                        com.interviewace.payment.service.PaymentService.PAY_DEADLINE_MIN * 60L))) {
+                    boolean paid = payments.findBySessionId(s.getId())
+                        .map(p -> p.getStatus() == com.interviewace.payment.domain.PaymentStatus.SUCCESS)
+                        .orElse(false);
+                    Long devId = s.getDeveloper() == null ? null : s.getDeveloper().getId();
+                    Long proId = s.getProfessional() == null ? null : s.getProfessional().getId();
+                    if (!paid) {
+                        // Still unpaid when the payment window closed (5 minutes
+                        // before start) — cancel so the slot isn't held hostage.
+                        s.setStatus(SessionStatus.CANCELLED);
+                        s.setEndedAt(now);
+                        sessions.save(s);
+                        if (devId != null) {
+                            notifications.notify(devId,
+                                com.interviewace.notification.domain.NotificationType.BOOKING_REQUEST_CANCELLED,
+                                "Session cancelled — payment not completed",
+                                "Session #" + s.getId() + " was cancelled because it wasn't paid at least "
+                                    + com.interviewace.payment.service.PaymentService.PAY_DEADLINE_MIN
+                                    + " minutes before the start time.",
+                                "/sessions");
+                        }
+                        if (proId != null) {
+                            notifications.notify(proId,
+                                com.interviewace.notification.domain.NotificationType.BOOKING_REQUEST_CANCELLED,
+                                "Session cancelled — developer didn't pay",
+                                "Session #" + s.getId() + " was cancelled automatically: the developer didn't complete payment in time.",
+                                "/sessions");
+                        }
+                    } else {
+                        // Paid but nobody ever joined: once the join window closes
+                        // (start + duration + grace) the meeting can never happen —
+                        // abandon immediately and refund the developer in full.
+                        int durationMin = s.getDurationMin() != null ? s.getDurationMin() : 45;
+                        Instant joinCloses = s.getScheduledAt().plusSeconds((durationMin + JOIN_GRACE_MIN) * 60L);
+                        if (now.isAfter(joinCloses)) {
+                            s.setStatus(SessionStatus.ABANDONED);
+                            s.setEndedAt(now);
+                            sessions.save(s);
+                            settlements.onPaidSessionCancelled(s.getId(), null);
+                            if (devId != null) {
+                                notifications.notify(devId,
+                                    com.interviewace.notification.domain.NotificationType.BOOKING_REQUEST_CANCELLED,
+                                    "Session expired — refund on the way",
+                                    "Nobody joined session #" + s.getId() + " before its time window ended, so it was closed. Your payment will be fully refunded.",
+                                    "/sessions");
+                            }
+                            if (proId != null) {
+                                notifications.notify(proId,
+                                    com.interviewace.notification.domain.NotificationType.BOOKING_REQUEST_CANCELLED,
+                                    "Session expired",
+                                    "Session #" + s.getId() + " was closed — nobody joined before its time window ended.",
+                                    "/sessions");
+                            }
+                        }
+                    }
+                }
+                continue; // never falls through to the generic rule below
+            }
+            // ── Everything else stuck in SCHEDULED (peer matches that never
+            //    started, rows orphaned by a crash): these have no booking
+            //    window — if nobody joined within 5 minutes, close them out. ──
             Instant at = s.getScheduledAt() != null ? s.getScheduledAt() : s.getCreatedAt();
-            if (at != null && at.plusSeconds(24 * 3600L).isBefore(now)) {
+            if (at != null && at.plusSeconds(UNSTARTED_ABANDON_MIN * 60L).isBefore(now)) {
                 s.setStatus(SessionStatus.ABANDONED);
                 sessions.save(s);
-                // A paid session nobody ever started: the developer must get
-                // their money back (100%), same as a cancellation.
+                // Defensive: if money was somehow captured for one of these,
+                // it must go back to the developer (100%).
                 settlements.onPaidSessionCancelled(s.getId(), null);
             }
         }

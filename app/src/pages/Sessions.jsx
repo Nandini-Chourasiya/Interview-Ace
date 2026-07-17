@@ -89,6 +89,15 @@ export const Sessions = () => {
         avatar = iAmDev ? s.professionalAvatarUrl : s.developerAvatarUrl;
       }
       const when = s.scheduledAt || s.startedAt || s.endedAt;
+      // Professional-session time windows (mirrored server-side):
+      //  - payment closes 5 min before the scheduled start (then auto-cancel)
+      //  - joining closes at start + duration + 10 min for BOTH participants
+      const startMs = s.scheduledAt ? new Date(s.scheduledAt).getTime() : null;
+      const payDeadlineMs = startMs != null ? startMs - 5 * 60 * 1000 : null;
+      const joinClosesMs = startMs != null ? startMs + ((s.durationMin || 45) + 10) * 60 * 1000 : null;
+      const payWindowOpen = payDeadlineMs == null || Date.now() < payDeadlineMs;
+      const joinWindowOpen = s.sessionType !== "PROFESSIONAL" || joinClosesMs == null || Date.now() < joinClosesMs;
+      const unpaid = s.sessionType === "PROFESSIONAL" && iAmDev && s.paymentStatus === "PENDING";
       return {
         kind: "session",
         key: `s${s.id}`,
@@ -107,9 +116,13 @@ export const Sessions = () => {
         sessionType: s.sessionType,
         paymentStatus: s.paymentStatus,            // NONE | PENDING | PAID
         amountPaise: s.amountPaise,
-        // A professional session needs payment before it's joinable.
-        needsPayment: s.sessionType === "PROFESSIONAL" && iAmDev && s.paymentStatus === "PENDING",
+        payDeadlineMs,
+        // A professional session needs payment before it's joinable — and only
+        // while the payment window is still open.
+        needsPayment: unpaid && payWindowOpen,
+        payWindowClosed: unpaid && !payWindowOpen,
         joinable: (s.sessionType !== "PROFESSIONAL" || s.paymentStatus === "PAID") &&
+          joinWindowOpen &&
           (s.status === "IN_PROGRESS" ||
           (s.status === "SCHEDULED" && s.scheduledAt && new Date(s.scheduledAt) <= new Date(Date.now() + 30 * 60 * 1000))),
       };
@@ -366,8 +379,8 @@ export const Sessions = () => {
           <ul className="space-y-3">
             {upcoming.map((s) => (
               <Row key={s.key} item={s}>
-                <MetaTag variant="filled" className={s.needsPayment ? "text-warning" : statusTone(s.status)}>
-                  {s.needsPayment ? "Payment due" : (STATUS_LABEL[s.status] || s.status)}
+                <MetaTag variant="filled" className={s.needsPayment ? "text-warning" : s.payWindowClosed ? "text-danger" : statusTone(s.status)}>
+                  {s.needsPayment ? "Payment due" : s.payWindowClosed ? "Payment window closed" : (STATUS_LABEL[s.status] || s.status)}
                 </MetaTag>
                 <div className="flex gap-2">
                   {s.kind === "request" && role !== "professional" && (
@@ -377,9 +390,21 @@ export const Sessions = () => {
                     <Link to="/requests"><Button size="sm" variant="outline">Respond →</Button></Link>
                   )}
                   {s.kind === "session" && s.needsPayment && (
-                    <Button size="sm" disabled={payingId === s.rawId} onClick={() => pay(s)}>
-                      {payingId === s.rawId ? "Processing…" : `Pay ₹${Math.round((s.amountPaise || 0) / 100).toLocaleString()} →`}
-                    </Button>
+                    <div className="flex flex-col items-end gap-1">
+                      <Button size="sm" disabled={payingId === s.rawId} onClick={() => pay(s)}>
+                        {payingId === s.rawId ? "Processing…" : `Pay ₹${Math.round((s.amountPaise || 0) / 100).toLocaleString()} →`}
+                      </Button>
+                      {s.payDeadlineMs && (
+                        <span className="text-[11px] text-warning">
+                          Pay before {new Date(s.payDeadlineMs).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} or the session is cancelled
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  {s.kind === "session" && s.payWindowClosed && (
+                    <span className="self-center text-[11px] text-danger">
+                      Unpaid past the deadline — this session will be cancelled automatically
+                    </span>
                   )}
                   {s.kind === "session" && s.joinable && (
                     <Link to={`/interview/room/${s.rawId}`} state={{ sessionId: s.rawId }}><Button size="sm">Join →</Button></Link>

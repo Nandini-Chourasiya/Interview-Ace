@@ -48,111 +48,155 @@ const useCountdown = (targetMs) => {
 const fmtDay = (isoDate) =>
   new Date(`${isoDate}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 
-// ─── PerformanceBarChart ──────────────────────────────────────────────────────
-// Vertical bars, one per completed AI interview. X = interview date, Y = score
-// (0–100). Oldest on the left, newest on the right. Only real points are drawn;
-// with fewer than 10 interviews we simply draw fewer bars.
-const PerformanceBarChart = ({ points }) => {
-  const [hovered, setHovered] = useState(null);
+// ─── SessionPieChart ──────────────────────────────────────────────────────────
+// Completed sessions by type (AI / GD / Professional / Stranger) as a pie.
+// Every category is always listed in the legend — a type with no completed
+// sessions shows 0 rather than disappearing.
+const SessionPieChart = ({ counts }) => {
+  const slices = [
+    { label: "AI interviews", value: counts?.ai || 0, color: "var(--color-brand-lime)", ink: "#0a0a0a" },
+    { label: "Group discussions", value: counts?.gd || 0, color: "#b8a3ff", ink: "#0a0a0a" },
+    { label: "Professional", value: counts?.professional || 0, color: "#178a5a", ink: "#ffffff" },
+    { label: "Stranger", value: counts?.stranger || 0, color: "#ffb59a", ink: "#0a0a0a" },
+  ];
+  const total = slices.reduce((s, x) => s + x.value, 0);
+  const size = 200, cx = size / 2, cy = size / 2, r = size / 2 - 4;
+
+  let angle = -Math.PI / 2;
+  const drawn = slices.filter((s) => s.value > 0).map((s) => {
+    const sweep = (s.value / total) * Math.PI * 2;
+    const [x1, y1] = [cx + r * Math.cos(angle), cy + r * Math.sin(angle)];
+    const [x2, y2] = [cx + r * Math.cos(angle + sweep), cy + r * Math.sin(angle + sweep)];
+    const mid = angle + sweep / 2;
+    const seg = {
+      ...s,
+      pct: Math.round((s.value / total) * 100),
+      d: `M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 ${sweep > Math.PI ? 1 : 0} 1 ${x2} ${y2} Z`,
+      lx: cx + r * 0.62 * Math.cos(mid),
+      ly: cy + r * 0.62 * Math.sin(mid),
+    };
+    angle += sweep;
+    return seg;
+  });
+
   return (
-    <div>
-      <div className="relative h-[150px]">
-        {[0, 25, 50, 75, 100].map((t) => (
-          <div key={t} className="pointer-events-none absolute inset-x-0 border-t border-line" style={{ bottom: `${t}%` }} />
+    <div className="flex flex-wrap items-center justify-center gap-6 lg:gap-10">
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="shrink-0">
+        {total === 0 ? (
+          <circle cx={cx} cy={cy} r={r} fill="var(--color-bg-tinted)" stroke="var(--color-line)">
+            <title>No completed sessions yet</title>
+          </circle>
+        ) : drawn.length === 1 ? (
+          // A 360° arc collapses to nothing in SVG — a full circle needs its own shape.
+          <circle cx={cx} cy={cy} r={r} fill={drawn[0].color}>
+            <title>{`${drawn[0].label} · ${drawn[0].value} (100%)`}</title>
+          </circle>
+        ) : (
+          drawn.map((s) => (
+            <path key={s.label} d={s.d} fill={s.color} stroke="var(--color-bg-elevated)" strokeWidth="2">
+              <title>{`${s.label} · ${s.value} (${s.pct}%)`}</title>
+            </path>
+          ))
+        )}
+        {drawn.map((s) => s.pct >= 8 && (
+          <text key={`${s.label}-pct`} x={s.lx} y={s.ly} textAnchor="middle" dominantBaseline="central"
+            fontSize="13" fontWeight="600" fill={s.ink} style={{ pointerEvents: "none" }}>
+            {s.pct}%
+          </text>
         ))}
-        <div className="relative flex h-full items-end gap-1.5">
-          {points.map((p, i) => (
-            <div
-              key={`${p.date}-${i}`}
-              className="relative flex h-full flex-1 items-end"
-              onMouseEnter={() => setHovered(i)}
-              onMouseLeave={() => setHovered(null)}
-            >
-              <div
-                className="w-full rounded-t-md"
-                style={{
-                  height: `${Math.max(2, p.score)}%`,
-                  background: "var(--color-brand-lime)",
-                  opacity: hovered === null || hovered === i ? 1 : 0.5,
-                  transition: "height 0.7s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.15s ease",
-                }}
-              />
-              {hovered === i && (
-                <div className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1.5 -translate-x-1/2 whitespace-nowrap rounded-lg bg-ink px-2.5 py-1.5 text-center shadow-lg">
-                  <p className="font-mono text-[11px] font-semibold text-bg tabular-nums">{p.score}/100</p>
-                  <p className="text-[9px] text-bg/70">{fmtDay(p.date)}</p>
-                </div>
-              )}
-            </div>
-          ))}
+      </svg>
+      <div className="flex min-w-[190px] flex-1 flex-col gap-2.5">
+        {slices.map((s) => (
+          <div key={s.label} className="flex items-center gap-2.5">
+            <span className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ background: s.color }} />
+            <span className="flex-1 text-[13px] text-ink-2">{s.label}</span>
+            <span className="font-mono text-[13px] font-semibold tabular-nums text-ink">{s.value}</span>
+          </div>
+        ))}
+        <div className="mt-1 flex items-center gap-2.5 border-t border-line pt-2.5">
+          <span className="h-2.5 w-2.5 shrink-0" />
+          <span className="flex-1 text-[13px] font-medium text-ink">Total completed</span>
+          <span className="font-mono text-[13px] font-semibold tabular-nums text-ink">{total}</span>
         </div>
-      </div>
-      {/* min-w-0 + truncate: with 10 bars on a narrow phone the date text must
-          never force the row wider than the card. */}
-      <div className="mt-2 flex gap-1.5">
-        {points.map((p, i) => (
-          <span key={`${p.date}-lbl-${i}`} className="eyebrow min-w-0 flex-1 truncate text-center text-[9px] text-ink-4">
-            {fmtDay(p.date)}
-          </span>
-        ))}
       </div>
     </div>
   );
 };
 
 // ─── ContributionCalendar ─────────────────────────────────────────────────────
-// InterviewAce's own take on a contribution grid: one cell per day, shaded by how
-// many XP-earning actions happened that day. Built only from real activity days
-// returned by the backend; days without activity stay empty. Grouped by UTC day
-// to match the streak logic server-side.
-const ContributionCalendar = ({ activity, weeks = 18 }) => {
+// LeetCode-style contribution grid: the past 12 months, one block per calendar
+// month with the month label underneath. Inside a block each column is a week
+// (Sun at the top). Cells are shaded by how many XP-earning actions happened
+// that day. Built only from real activity days returned by the backend; days
+// without activity stay empty. Grouped by UTC day to match the streak logic
+// server-side.
+const ContributionCalendar = ({ activity }) => {
   const byDate = useMemo(() => {
     const m = new Map();
     for (const a of activity || []) m.set(a.date, a);
     return m;
   }, [activity]);
 
-  const columns = useMemo(() => {
+  const months = useMemo(() => {
     const now = new Date();
-    const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-    const startRaw = new Date(end);
-    startRaw.setUTCDate(end.getUTCDate() - (weeks * 7 - 1));
-    const start = new Date(startRaw);
-    start.setUTCDate(startRaw.getUTCDate() - startRaw.getUTCDay()); // align columns to weeks
-    const cells = [];
-    for (let t = new Date(start); t.getTime() <= end.getTime(); t.setUTCDate(t.getUTCDate() + 1)) {
-      cells.push(new Date(t));
+    const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    const blocks = [];
+    for (let i = 11; i >= 0; i--) {
+      const first = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - i, 1));
+      const daysInMonth = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+      const weeks = [];
+      let col = new Array(first.getUTCDay()).fill(null); // pad to the weekday of the 1st
+      for (let d = 1; d <= daysInMonth; d++) {
+        const date = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth(), d));
+        if (date.getTime() > today.getTime()) break;
+        col.push(date);
+        if (col.length === 7) { weeks.push(col); col = []; }
+      }
+      if (col.length > 0) { while (col.length < 7) col.push(null); weeks.push(col); }
+      blocks.push({
+        key: `${first.getUTCFullYear()}-${first.getUTCMonth()}`,
+        label: first.toLocaleDateString("en-US", { month: "short", timeZone: "UTC" }),
+        weeks,
+      });
     }
-    const cols = [];
-    for (let i = 0; i < cells.length; i += 7) cols.push(cells.slice(i, i + 7));
-    return cols;
-  }, [weeks]);
+    return blocks;
+  }, []);
 
   const iso = (d) => d.toISOString().slice(0, 10);
   const shade = (n) => (n >= 4 ? 1 : n === 3 ? 0.78 : n === 2 ? 0.58 : 0.38);
 
   return (
     <div>
-      <div className="flex gap-[3px]">
-        {columns.map((col, ci) => (
-          <div key={ci} className="flex flex-1 flex-col gap-[3px]">
-            {col.map((d, ri) => {
-              const a = byDate.get(iso(d));
-              const n = a?.count || 0;
-              return (
-                <div
-                  key={ri}
-                  className="aspect-square w-full rounded-[3px] transition-transform duration-150 hover:scale-125"
-                  style={{ background: n ? `rgba(214,243,61,${shade(n)})` : "var(--color-bg-tinted)" }}
-                  title={`${fmtDay(iso(d))} · ${n ? `${n} ${n === 1 ? "session" : "sessions"} · +${a.xp} XP` : "No activity"}`}
-                />
-              );
-            })}
-          </div>
-        ))}
+      <div className="overflow-x-auto pb-1">
+        <div className="flex w-max gap-2.5">
+          {months.map((m) => (
+            <div key={m.key} className="flex flex-col items-center gap-1.5">
+              <div className="flex gap-[3px]">
+                {m.weeks.map((week, wi) => (
+                  <div key={wi} className="flex flex-col gap-[3px]">
+                    {week.map((d, ri) => {
+                      if (d == null) return <div key={ri} className="h-[10px] w-[10px]" />;
+                      const a = byDate.get(iso(d));
+                      const n = a?.count || 0;
+                      return (
+                        <div
+                          key={ri}
+                          className="h-[10px] w-[10px] rounded-[3px] transition-transform duration-150 hover:scale-125"
+                          style={{ background: n ? `rgba(214,243,61,${shade(n)})` : "var(--color-bg-tinted)" }}
+                          title={`${fmtDay(iso(d))} · ${n ? `${n} ${n === 1 ? "session" : "sessions"} · +${a.xp} XP` : "No activity"}`}
+                        />
+                      );
+                    })}
+                  </div>
+                ))}
+              </div>
+              <span className="eyebrow text-[9px] text-ink-4">{m.label}</span>
+            </div>
+          ))}
+        </div>
       </div>
       <div className="mt-3 flex items-center justify-between">
-        <span className="eyebrow text-ink-4">Last {weeks} weeks</span>
+        <span className="eyebrow text-ink-4">Past 12 months</span>
         <div className="flex items-center gap-1.5">
           <span className="eyebrow text-ink-4">Less</span>
           {[0, 0.38, 0.58, 0.78, 1].map((o, i) => (
@@ -388,7 +432,6 @@ export const DeveloperDashboard = () => {
   const xpToNext = D?.xpToNext ?? 0;
   const streak = D?.streakDays ?? 0;
   const longestStreak = D?.longestStreak ?? 0;
-  const performance = D?.performance ?? [];
   const activity = D?.activity ?? [];
 
   const name = effectiveUser?.name || "Developer";
@@ -404,11 +447,11 @@ export const DeveloperDashboard = () => {
   const countStreak = useCountUp(streak, 800, 500);
   const countXP = useCountUp(xp, 1400, 650);
 
-  // Trend = difference between the newest and oldest score actually recorded.
-  const trendDelta = performance.length >= 2
-    ? performance[performance.length - 1].score - performance[0].score
-    : null;
   const levelPct = xpForLevel > 0 ? Math.round((xpInLevel / xpForLevel) * 100) : 0;
+
+  // LeetCode-style summary for the practice calendar — all from real activity.
+  const yearSessions = activity.reduce((s, a) => s + (a.count || 0), 0);
+  const activeDays = activity.length;
 
   return (
     <AppShell role="developer" title="Dashboard" subtitle="Your prep at a glance">
@@ -581,49 +624,18 @@ export const DeveloperDashboard = () => {
           </div>
         </section>
 
-        {/* ── PERFORMANCE TREND + NEXT SESSION ─────────────────────────────── */}
+        {/* ── SESSION BREAKDOWN + NEXT SESSION ─────────────────────────────── */}
         <section className="grid grid-cols-1 gap-5 lg:grid-cols-12">
           <div className="dash-card lg:col-span-8 rounded-2xl border border-line bg-bg-elevated p-5 hover:border-line-strong transition-colors"
             style={{ animationDelay: "100ms" }}>
             <div className="flex flex-wrap items-start justify-between gap-3 mb-1">
               <div>
-                <p className="text-[15px] font-medium text-ink">Performance trend</p>
-                <p className="eyebrow text-ink-3 mt-0.5">
-                  {performance.length > 0
-                    ? `Last ${performance.length} completed AI ${performance.length === 1 ? "interview" : "interviews"}`
-                    : "Completed AI interview scores"}
-                </p>
+                <p className="text-[15px] font-medium text-ink">Session breakdown</p>
+                <p className="eyebrow text-ink-3 mt-0.5">Completed sessions by type</p>
               </div>
-              {avgAiScore != null && (
-                <div className="flex items-center gap-3">
-                  <div className="text-right">
-                    <p className="display text-[28px] leading-none text-brand-emerald">{avgAiScore}</p>
-                    <p className="eyebrow text-ink-3">avg score</p>
-                  </div>
-                  {trendDelta != null && (
-                    <>
-                      <div className="h-10 w-px bg-line" />
-                      <div className="text-right">
-                        <p className={`display text-[28px] leading-none ${trendDelta > 0 ? "text-success" : trendDelta < 0 ? "text-danger" : "text-ink-3"}`}>
-                          {trendDelta > 0 ? "+" : ""}{trendDelta}
-                        </p>
-                        <p className="eyebrow text-ink-3">trend</p>
-                      </div>
-                    </>
-                  )}
-                </div>
-              )}
             </div>
             <div className="mt-4">
-              {performance.length > 0 ? (
-                <PerformanceBarChart points={performance} />
-              ) : (
-                <div className="flex flex-col items-center justify-center gap-2 py-10 text-center">
-                  <p className="text-[13px] text-ink-3">No interviews yet.</p>
-                  <p className="eyebrow text-ink-4">Complete your first AI interview to see analytics.</p>
-                  <Link to="/interview/ai" className="mt-2"><Button size="sm">Start AI interview →</Button></Link>
-                </div>
-              )}
+              <SessionPieChart counts={live.sessionCounts} />
             </div>
           </div>
 
@@ -745,7 +757,7 @@ export const DeveloperDashboard = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {RECENT_REPORTS.map((r) => {
+                  {RECENT_REPORTS.slice(0, 10).map((r) => {
                     const scoreColor = r.overall >= 85 ? "var(--color-brand-emerald)" : r.overall >= 75 ? "var(--color-warning)" : "var(--color-danger)";
                     return (
                       <tr key={r.id} className="border-b border-line last:border-b-0 transition-colors hover:bg-bg-tinted/40 group">
@@ -786,11 +798,18 @@ export const DeveloperDashboard = () => {
               <p className="text-[15px] font-medium text-ink">Practice streak</p>
               <span className="pill bg-brand-lime/15 px-2.5 py-1 eyebrow text-[#5a7a00]">🔥 {streak} {streak === 1 ? "day" : "days"}</span>
             </div>
-            <p className="eyebrow text-ink-4 mb-4">
-              {activity.length > 0
-                ? `Best streak: ${longestStreak} ${longestStreak === 1 ? "day" : "days"}`
-                : "Complete a session to start your history"}
-            </p>
+            {activity.length > 0 ? (
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                <p className="eyebrow text-ink-4">
+                  {yearSessions} {yearSessions === 1 ? "session" : "sessions"} in the past one year
+                </p>
+                <p className="eyebrow text-ink-4">
+                  Total active days: {activeDays} · Max streak: {longestStreak}
+                </p>
+              </div>
+            ) : (
+              <p className="eyebrow text-ink-4 mb-4">Complete a session to start your history</p>
+            )}
             {activity.length > 0 ? (
               <ContributionCalendar activity={activity} />
             ) : (

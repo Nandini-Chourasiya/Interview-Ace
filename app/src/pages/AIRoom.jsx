@@ -426,9 +426,11 @@ export const AIRoom = () => {
 
   // ── End session ───────────────────────────────────────────────────────────
   const endingRef = useRef(false); // guard: manual End + duration auto-end can't both fire
+  const [ending, setEnding] = useState(false); // mirrors the ref for the UI (disable + label)
   const finishSession = useCallback(async () => {
     if (endingRef.current) return;
     endingRef.current = true;
+    setEnding(true);
     // Stop any active recording before leaving
     if (isRecordingRef.current) {
       isRecordingRef.current = false;
@@ -436,7 +438,6 @@ export const AIRoom = () => {
       cancelAnimationFrame(animFrameRef.current);
       audioCtxRef.current?.close().catch(() => {});
     }
-    toast.success("Wrapping up — generating your report.");
     try {
       await api.post(`/api/ai/sessions/${sessionId}/end`);
     } catch (e) {
@@ -446,13 +447,15 @@ export const AIRoom = () => {
   }, [sessionId, nav]);
 
   const end = async () => {
+    if (endingRef.current) return;
     const ok = await confirmDialog({
       title: "End the interview?",
       body: "You'll get a full report in about 30 seconds.",
       confirmText: "End session",
       danger: true,
     });
-    if (!ok) return;
+    if (!ok || endingRef.current) return;
+    toast.success("Wrapping up — generating your report.");
     await finishSession();
   };
 
@@ -465,7 +468,9 @@ export const AIRoom = () => {
     if (elapsed === durationSec - 120) {
       toast.info("2 minutes left — the interview will wrap up automatically.");
     }
-    if (elapsed >= durationSec) {
+    // endingRef gate: elapsed keeps ticking while the (slow) end call runs, so
+    // without it this toast re-fires every second until navigation happens.
+    if (elapsed >= durationSec && !endingRef.current) {
       toast.info("Time's up! Generating your report…");
       finishSession();
     }
@@ -499,7 +504,9 @@ export const AIRoom = () => {
             <span className="h-1.5 w-1.5 rounded-full bg-danger anim-pulse-dot" />
             <span className="font-mono text-[12px] tabular-nums text-ink">{fmtTime(elapsed)}</span>
           </div>
-          <Button size="sm" variant="ghost" className="!text-danger hover:!bg-danger/10" onClick={end}>End</Button>
+          <Button size="sm" variant="ghost" className="!text-danger hover:!bg-danger/10" onClick={end} disabled={ending}>
+            {ending ? "Ending…" : "End"}
+          </Button>
         </div>
       </header>
 

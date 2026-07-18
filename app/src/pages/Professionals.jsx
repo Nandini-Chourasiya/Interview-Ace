@@ -27,7 +27,6 @@ const SORTS = ["Top rated", "Price ↑", "Price ↓", "Most reviewed"];
 export const Professionals = () => {
   const [search, setSearch] = useState("");
   const [domains, setDomains] = useState([]);
-  const [onlineOnly, setOnlineOnly] = useState(false);
   const [minRating, setMinRating] = useState(0);
   const [sort, setSort] = useState("Top rated");
   const [pros, setPros] = useState([]);
@@ -98,7 +97,6 @@ export const Professionals = () => {
 
   const filtered = useMemo(() => {
     let list = pros.filter((p) => {
-      if (onlineOnly && !p.online) return false;
       // Multiple selected domains can't be sent server-side (single param) —
       // apply them client-side so 2+ chips still narrow the results.
       if (domains.length > 1 && !domains.includes(p.domain)) return false;
@@ -110,9 +108,9 @@ export const Professionals = () => {
     if (sort === "Price ↓") list.sort((a, b) => b.rate - a.rate);
     if (sort === "Most reviewed") list.sort((a, b) => b.reviews - a.reviews);
     return list;
-  }, [pros, onlineOnly, domains, minRating, sort]);
+  }, [pros, domains, minRating, sort]);
 
-  const hasFilters = domains.length > 0 || onlineOnly || minRating > 0 || search.trim().length > 0;
+  const hasFilters = domains.length > 0 || minRating > 0 || search.trim().length > 0;
 
   return (
     <AppShell role="developer" title="Browse professionals" subtitle="Book a mock interview with a registered professional.">
@@ -128,14 +126,6 @@ export const Professionals = () => {
                 <Chip key={d} active={domains.includes(d)} onClick={() => toggleDomain(d)} className="!text-[11.5px] !py-1">{d}</Chip>
               ))}
             </div>
-          </div>
-
-          <div>
-            <p className="eyebrow text-ink-3 mb-3">Availability</p>
-            <label className="flex items-center gap-2.5 cursor-pointer">
-              <input type="checkbox" checked={onlineOnly} onChange={(e) => setOnlineOnly(e.target.checked)} className="h-4 w-4 accent-[var(--ink)]" />
-              <span className="text-[13px] text-ink">Online right now</span>
-            </label>
           </div>
 
           <div>
@@ -160,7 +150,7 @@ export const Professionals = () => {
           </div>
 
           {hasFilters && (
-            <button onClick={() => { setDomains([]); setOnlineOnly(false); setMinRating(0); setSearch(""); }} className="eyebrow text-danger hover:underline">Clear all filters</button>
+            <button onClick={() => { setDomains([]); setMinRating(0); setSearch(""); }} className="eyebrow text-danger hover:underline">Clear all filters</button>
           )}
         </aside>
 
@@ -208,7 +198,7 @@ export const Professionals = () => {
                 {hasFilters ? "Try removing a filter or broadening your search." : "Professionals appear here as soon as they register and complete their profile."}
               </p>
               {hasFilters && (
-                <Button size="sm" variant="outline" className="mt-5" onClick={() => { setDomains([]); setOnlineOnly(false); setMinRating(0); setSearch(""); }}>
+                <Button size="sm" variant="outline" className="mt-5" onClick={() => { setDomains([]); setMinRating(0); setSearch(""); }}>
                   Clear all filters
                 </Button>
               )}
@@ -256,9 +246,14 @@ export const Professionals = () => {
                     </div>
                   </div>
                 </Link>
-                <Link to={`/book/${p.rawId}`} className="mt-4 block">
-                  <Button size="sm" className="w-full">Book →</Button>
-                </Link>
+                <div className="flex gap-2 px-5 pb-5">
+                  <Link to={`/profile/${p.id}`} className="flex-1">
+                    <Button size="sm" variant="outline" className="w-full">View profile</Button>
+                  </Link>
+                  <Link to={`/book/${p.rawId}`} className="flex-1">
+                    <Button size="sm" className="w-full">Book →</Button>
+                  </Link>
+                </div>
               </TiltCard>
             ))}
           </ul>

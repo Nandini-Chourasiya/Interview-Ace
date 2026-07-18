@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "@/components/ui/Toast";
 import { AppShell } from "@/components/layout/AppShell";
@@ -54,6 +54,12 @@ export const AISetup = () => {
   const nav = useNavigate();
   const [step, setStep] = useState(0);
   const [config, setConfig] = useState({ domain: null, role: "", level: null, difficulty: "Medium", duration: "45 min", mode: "text", camera: false });
+  // Creating the session takes a few seconds (the AI writes the first
+  // question). Without this guard every extra click created ANOTHER session.
+  // The ref is the real gate — state alone is async, so rapid same-tick
+  // clicks would all pass an `if (starting)` check before React re-renders.
+  const startingRef = useRef(false);
+  const [starting, setStarting] = useState(false);
 
   const update = (patch) => setConfig((c) => ({ ...c, ...patch }));
 
@@ -64,6 +70,9 @@ export const AISetup = () => {
   };
 
   const start = async () => {
+    if (startingRef.current) return;
+    startingRef.current = true;
+    setStarting(true);
     try {
       const domainLabel = DOMAINS.find((d) => d.id === config.domain)?.label || "DSA";
       // Estimate questions based on duration: ~5-7 min per question
@@ -79,6 +88,8 @@ export const AISetup = () => {
       nav(`/interview/ai/room/${res.sessionId}`, { state: { config, firstQuestion: res.nextQuestion, totalQuestions: res.totalQuestions } });
     } catch (e) {
       toast.error(`Couldn't start session: ${e.message || "Please try again."}`);
+      startingRef.current = false; // allow a retry only after the failure surfaced
+      setStarting(false);
     }
   };
 
@@ -201,7 +212,9 @@ export const AISetup = () => {
 
             <div className="mt-4 flex items-center justify-between">
               <Button variant="outline" onClick={() => setStep(1)}>← Back</Button>
-              <Button size="lg" onClick={start} iconRight={<Arrow />}>I&rsquo;m ready</Button>
+              <Button size="lg" onClick={start} disabled={starting} iconRight={starting ? undefined : <Arrow />}>
+                {starting ? "Starting your interview…" : "I’m ready"}
+              </Button>
             </div>
           </div>
         )}

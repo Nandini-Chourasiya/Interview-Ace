@@ -28,8 +28,8 @@ import java.util.List;
 @Transactional(readOnly = true)
 public class DashboardService {
 
-    /** Contribution-calendar window (18 weeks) — sized to the dashboard card. */
-    private static final int ACTIVITY_WINDOW_DAYS = 18 * 7;
+    /** Contribution-calendar window — the dashboard shows a month-wise year grid. */
+    private static final int ACTIVITY_WINDOW_DAYS = 366;
     /** How many recent AI scores the performance chart shows at most. */
     private static final int PERFORMANCE_POINTS = 10;
 

@@ -36,21 +36,24 @@ const fmtDate = (iso) => {
 export function useDashboardData() {
   const [data, setData] = useState({
     user: null, stats: null, dashboard: null, sessions: [], upcoming: [],
-    reports: [], leaderboard: [], badges: [], loading: true, error: null,
+    reports: [], leaderboard: [], badges: [],
+    sessionCounts: { ai: 0, gd: 0, professional: 0, stranger: 0 },
+    loading: true, error: null,
   });
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const [me, stats, dashboard, sessions, aiHistory, leaderboard, badges] = await Promise.all([
+        const [me, stats, dashboard, sessions, aiHistory, leaderboard, badges, gdHistory] = await Promise.all([
           api.get("/api/me").catch(() => null),
           api.get("/api/me/stats").catch(() => null),
           api.get("/api/me/dashboard").catch(() => null),
-          api.get("/api/sessions?page=0&size=20").catch(() => ({ content: [] })),
+          api.get("/api/sessions?page=0&size=100").catch(() => ({ content: [] })),
           api.get("/api/ai/sessions?page=0&size=10").catch(() => ({ content: [] })),
           api.get("/api/leaderboard?limit=10").catch(() => ({ top: [] })),
           api.get("/api/me/badges").catch(() => []),
+          api.get("/api/gd/my-history").catch(() => []),
         ]);
 
         if (cancelled) return;
@@ -88,6 +91,19 @@ export function useDashboardData() {
           comm: r.communicationScore ?? 0,
         }));
 
+        // Completed-session counts by type for the dashboard pie chart. AI uses
+        // the authoritative dashboard aggregate when available; the rest are
+        // counted from real session / GD rows. A missing endpoint degrades to 0.
+        const rawSessions = sessions.content || [];
+        const doneOf = (type) => rawSessions.filter((s) => s.sessionType === type && s.status === "COMPLETED").length;
+        const gdRows = Array.isArray(gdHistory) ? gdHistory : [];
+        const sessionCounts = {
+          ai: dashboard?.completedInterviews ?? doneOf("AI"),
+          gd: gdRows.filter((g) => !g.stillIn).length,
+          professional: doneOf("PROFESSIONAL"),
+          stranger: doneOf("STRANGER"),
+        };
+
         const lbList = leaderboard?.top || leaderboard?.entries || leaderboard?.content || [];
         const lbEntries = (Array.isArray(lbList) ? lbList : []).map((e) => ({
           rank: e.rank,
@@ -109,6 +125,7 @@ export function useDashboardData() {
           reports: reportList,
           leaderboard: lbEntries,
           badges: badges || [],
+          sessionCounts,
           loading: false,
           error: null,
         });

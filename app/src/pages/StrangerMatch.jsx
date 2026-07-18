@@ -11,7 +11,14 @@ import { subscribe } from "@/lib/stomp";
 import { toast } from "@/components/ui/Toast";
 
 const DOMAINS = ["Any", "DSA", "System Design", "Frontend", "Backend", "ML", "Behavioral"];
-const TYPES = ["Mock interview", "Pair coding", "Mutual practice"];
+
+// The server lowercases the queue domain ("System Design" → "system design");
+// map it back to its display label. "any" reads as "Any domain".
+const prettyDomain = (d) => {
+  if (!d) return null;
+  if (d.toLowerCase() === "any") return "Any domain";
+  return DOMAINS.find((x) => x.toLowerCase() === d.toLowerCase()) || d;
+};
 
 // Deferred queue-leave timer. React StrictMode double-invokes effects
 // (join → cleanup→DELETE → join). If the DELETE fires it removes us from the
@@ -36,7 +43,6 @@ export const StrangerMatch = () => {
   const { user } = useAuth();
   const [phase, setPhase] = useState("pre"); // pre | queue | matched
   const [domain, setDomain] = useState("Any");
-  const [type, setType] = useState("Mock interview");
   const [waitSec, setWaitSec] = useState(0);
   const [countdown, setCountdown] = useState(10);
 
@@ -81,6 +87,7 @@ export const StrangerMatch = () => {
       cancelPendingQueueLeave();
       clearTimeout(timeoutId);
       setMatchedSession(m);
+      setCountdown(10); // fresh auto-join window, also after a Skip → re-match
       setPhase("matched");
     };
 
@@ -100,7 +107,7 @@ export const StrangerMatch = () => {
         // Fast path: WebSocket push when the other side joins.
         unsubRef.current = await subscribe("/user/queue/match-found", onMatched);
 
-        const res = await api.post("/api/stranger/queue", { domain: domain === "Any" ? "Backend" : domain });
+        const res = await api.post("/api/stranger/queue", { domain });
         if (res.sessionId) {
           // Instant match — server already paired us with a waiter.
           onMatched(res);
@@ -118,7 +125,7 @@ export const StrangerMatch = () => {
               onMatched(st);
             } else if (st.queued === false) {
               // We silently fell out of the queue (e.g. server restart) — rejoin.
-              const rejoin = await api.post("/api/stranger/queue", { domain: domain === "Any" ? "Backend" : domain });
+              const rejoin = await api.post("/api/stranger/queue", { domain });
               if (rejoin.sessionId) onMatched(rejoin);
             }
           } catch { /* transient — next tick retries */ }
@@ -182,7 +189,6 @@ export const StrangerMatch = () => {
 
             <div className="mt-10 flex flex-col gap-6">
               <ChipSingle label="Domain preference" options={DOMAINS} value={domain} onChange={setDomain} />
-              <ChipSingle label="Session type" options={TYPES} value={type} onChange={setType} />
             </div>
 
             <div className="mt-10 flex flex-col gap-4 rounded-2xl border border-line bg-bg-elevated p-4 lg:flex-row lg:items-center lg:justify-between lg:gap-0">
@@ -215,8 +221,8 @@ export const StrangerMatch = () => {
             <h2 className="display mt-3 text-[24px] lg:text-[32px]">Finding your match…</h2>
             <p className="mt-3 max-w-[420px] text-[14px] text-ink-2">We&rsquo;re scoring on skill overlap, experience level, and timezone. Hold tight.</p>
 
-            <div className="mt-8 grid grid-cols-3 gap-3 w-full max-w-[420px]">
-              {[domain === "Any" ? "Any domain" : domain, type, "~30s wait"].map((s) => (
+            <div className="mt-8 grid grid-cols-2 gap-3 w-full max-w-[420px]">
+              {[domain === "Any" ? "Any domain" : domain, "~30s wait"].map((s) => (
                 <div key={s} className="rounded-xl border border-line bg-bg-elevated p-3 text-center text-[12.5px] text-ink-2">
                   <p className="eyebrow text-ink-3">Match on</p>
                   <p className="mt-1 font-medium text-ink">{s}</p>
@@ -250,8 +256,8 @@ export const StrangerMatch = () => {
               <p className="mt-3 text-[14.5px] text-ink-2">Anonymous unless you both opt in mid-session.</p>
 
               <div className="mt-6 flex flex-wrap justify-center gap-2">
-                {[matchedSession?.domain, type].filter(Boolean).map((s) => (
-                  <span key={s} className="pill border border-success/40 bg-success/10 px-3 py-1 text-[12px] capitalize text-success">{s}</span>
+                {[prettyDomain(matchedSession?.domain)].filter(Boolean).map((s) => (
+                  <span key={s} className="pill border border-success/40 bg-success/10 px-3 py-1 text-[12px] text-success">{s}</span>
                 ))}
               </div>
 
@@ -264,7 +270,12 @@ export const StrangerMatch = () => {
               </div>
 
               <div className="mt-6 flex justify-center gap-3">
-                <Button variant="outline" onClick={() => { setPhase("pre"); setCountdown(10); setWaitSec(0); }}>Skip</Button>
+                {/* Skip = look for a different partner: drop this match and go
+                    straight back into the queue (a fresh join discards the old
+                    match server-side), instead of bouncing to the setup screen. */}
+                <Button variant="outline" onClick={() => { setMatchedSession(null); setCountdown(10); setPhase("queue"); }}>
+                  Skip — find another
+                </Button>
                 <Button onClick={() => nav(`/interview/room/${matchedSession?.sessionId}`, {
                   state: {
                     opponentName: matchedSession?.opponentName,

@@ -95,18 +95,18 @@ public class StrangerMatchService {
         String key = req.domain().toLowerCase();
         ConcurrentLinkedDeque<QueueEntry> q = queues.computeIfAbsent(key, k -> new ConcurrentLinkedDeque<>());
 
-        // Try to poll an existing waiter — match them with this user
-        QueueEntry waiter;
-        while ((waiter = q.pollFirst()) != null) {
-            if (!waiter.userId.equals(userId) && byUser.containsKey(waiter.userId)) {
-                // valid pairing
-                byUser.remove(waiter.userId);
-                MockSession session = createPairedSession(waiter.userId, userId, key);
-                pushMatchEvents(waiter.userId, userId, session);
-                User opp = users.findById(waiter.userId).orElse(null);
-                return new QueueStatus(false, key, 0, q.size(), session.getId(), session.getRoomCode(),
-                    waiter.userId, opp == null ? null : opp.getName(), opp == null ? null : opp.getAvatarUrl());
-            }
+        // Try to poll an existing waiter — same domain first, then the "any"
+        // pool; an "any" joiner pairs with the first valid waiter anywhere.
+        QueueEntry waiter = pollWaiter(key, userId);
+        if (waiter != null) {
+            byUser.remove(waiter.userId);
+            // Prefer the concrete domain over "any" for the session record.
+            String matchDomain = "any".equals(waiter.domain) ? key : waiter.domain;
+            MockSession session = createPairedSession(waiter.userId, userId, matchDomain);
+            pushMatchEvents(waiter.userId, userId, session);
+            User opp = users.findById(waiter.userId).orElse(null);
+            return new QueueStatus(false, matchDomain, 0, q.size(), session.getId(), session.getRoomCode(),
+                waiter.userId, opp == null ? null : opp.getName(), opp == null ? null : opp.getAvatarUrl());
         }
 
         // No waiter — enqueue self
@@ -114,6 +114,29 @@ public class StrangerMatchService {
         q.offerLast(entry);
         byUser.put(userId, entry);
         return new QueueStatus(true, key, q.size(), q.size(), null, null);
+    }
+
+    /** First valid waiter for this domain key ("any" scans every queue). */
+    private QueueEntry pollWaiter(String key, Long selfId) {
+        if ("any".equals(key)) {
+            for (ConcurrentLinkedDeque<QueueEntry> queue : queues.values()) {
+                QueueEntry w = pollValid(queue, selfId);
+                if (w != null) return w;
+            }
+            return null;
+        }
+        QueueEntry w = pollValid(queues.get(key), selfId);
+        return w != null ? w : pollValid(queues.get("any"), selfId);
+    }
+
+    /** Poll entries off a queue until one still belongs to an active waiter. */
+    private QueueEntry pollValid(ConcurrentLinkedDeque<QueueEntry> q, Long selfId) {
+        if (q == null) return null;
+        QueueEntry e;
+        while ((e = q.pollFirst()) != null) {
+            if (!e.userId.equals(selfId) && byUser.containsKey(e.userId)) return e;
+        }
+        return null;
     }
 
     @Transactional

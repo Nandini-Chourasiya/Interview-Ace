@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { useParams, Link } from "react-router-dom";
 import { api } from "@/lib/api";
+import { toast } from "@/components/ui/Toast";
 import { Logo } from "@/components/ui/Logo";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { Button } from "@/components/ui/Button";
@@ -30,6 +31,92 @@ export const AIReport = () => {
   const [report, setReport] = useState(null);
   const [status, setStatus] = useState("loading"); // loading | ready | missing
   const [attempt, setAttempt] = useState(0);
+  const [downloading, setDownloading] = useState(false);
+
+  // ── Report → PDF export ────────────────────────────────────────────────────
+  // jsPDF is imported on demand so it never weighs down the initial bundle
+  // (same pattern as the LiveRoom notes export).
+  const downloadPdf = async () => {
+    if (downloading || !report) return;
+    setDownloading(true);
+    try {
+      const { jsPDF } = await import("jspdf");
+      const doc = new jsPDF({ unit: "pt", format: "a4" });
+      const pageW = doc.internal.pageSize.getWidth();
+      const pageH = doc.internal.pageSize.getHeight();
+      const margin = 48;
+      const usableW = pageW - margin * 2;
+      let y = margin;
+
+      const ensureRoom = (h) => { if (y + h > pageH - margin) { doc.addPage(); y = margin; } };
+      const heading = (text) => {
+        ensureRoom(34);
+        y += 8;
+        doc.setFont("helvetica", "bold"); doc.setFontSize(13); doc.setTextColor(20);
+        doc.text(text, margin, y);
+        y += 18;
+      };
+      const para = (text, { size = 10.5, color = 40, bold = false } = {}) => {
+        if (!text) return;
+        doc.setFont("helvetica", bold ? "bold" : "normal");
+        doc.setFontSize(size); doc.setTextColor(color);
+        for (const line of doc.splitTextToSize(String(text), usableW)) {
+          ensureRoom(15);
+          doc.text(line, margin, y);
+          y += 15;
+        }
+        y += 4;
+      };
+
+      // Header
+      doc.setFont("helvetica", "bold"); doc.setFontSize(18); doc.setTextColor(20);
+      doc.text("InterviewAce — AI Interview Report", margin, y);
+      y += 22;
+      doc.setFont("helvetica", "normal"); doc.setFontSize(10); doc.setTextColor(110);
+      doc.text(`${report.domain} · ${report.role} · ${report.date} · ${report.duration} · ${report.answered}/${report.questions} questions answered`, margin, y);
+      y += 12;
+      doc.setDrawColor(200);
+      doc.line(margin, y, pageW - margin, y);
+      y += 16;
+
+      heading("Scores");
+      para(report.scores.map(([k, v]) => `${SCORE_LABELS[k] || k}: ${v}/100`).join("    "));
+
+      if (report.summary) { heading("Summary"); para(report.summary); }
+
+      if (report.strengths.length > 0) {
+        heading("Strengths");
+        report.strengths.forEach((s) => para(`• ${s}`));
+      }
+      if (report.weaknesses.length > 0) {
+        heading("Weaknesses");
+        report.weaknesses.forEach((w) => para(`• ${w}`));
+      }
+      if (report.roadmap.length > 0) {
+        heading("Roadmap");
+        report.roadmap.forEach((r, i) =>
+          para(`${String(i + 1).padStart(2, "0")}. ${r.topic} (${r.priority} priority · ${r.weeks} wk)`));
+      }
+
+      if (report.questions_detail.length > 0) {
+        heading("Question breakdown");
+        for (const q of report.questions_detail) {
+          para(`Q${q.n}. ${q.q}${q.score != null ? `  (${q.score}/100)` : ""}`, { bold: true, size: 11, color: 20 });
+          para(`Your answer: ${q.your}`);
+          if (q.evaluation) para(`Evaluation: ${q.evaluation}`);
+          if (q.ideal) para(`Ideal direction: ${q.ideal}`);
+          y += 4;
+        }
+      }
+
+      doc.save(`interview-report-${sessionId}.pdf`);
+      toast.success("Report downloaded as PDF.");
+    } catch (e) {
+      toast.error(`Couldn't create the PDF: ${e.message || "unknown error"}`);
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -317,7 +404,9 @@ export const AIReport = () => {
         <div className="mx-auto flex max-w-[920px] items-center justify-between px-6 py-4 lg:px-10">
           <Link to="/dashboard/developer"><Button variant="ghost">← Dashboard</Button></Link>
           <div className="flex gap-2">
-            <Button variant="outline" size="md">Download PDF</Button>
+            <Button variant="outline" size="md" onClick={downloadPdf} disabled={downloading}>
+              {downloading ? "Preparing…" : "Download PDF"}
+            </Button>
             <Link to="/interview/ai"><Button variant="outline" size="md">Retake</Button></Link>
             <Link to="/professionals"><Button size="md">Book a pro</Button></Link>
           </div>

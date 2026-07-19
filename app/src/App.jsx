@@ -38,7 +38,6 @@ const StrangerMatch      = lazy(() => import("@/pages/StrangerMatch").then(m => 
 // Protected — professional
 const ProfessionalDashboard = lazy(() => import("@/pages/ProfessionalDashboard").then(m => ({ default: m.ProfessionalDashboard })));
 const Requests           = lazy(() => import("@/pages/Requests").then(m => ({ default: m.Requests })));
-const Schedule           = lazy(() => import("@/pages/Schedule").then(m => ({ default: m.Schedule })));
 const Earnings           = lazy(() => import("@/pages/Earnings").then(m => ({ default: m.Earnings })));
 
 // Protected — admin
@@ -115,7 +114,6 @@ export default function App() {
                     won't let an unapproved pro accept requests anyway. */}
                 <Route path="/dashboard/professional"   element={<P role="PROFESSIONAL"><ProfessionalDashboard /></P>} />
                 <Route path="/requests"                 element={<P role="PROFESSIONAL"><ProApprovalGate><Requests /></ProApprovalGate></P>} />
-                <Route path="/schedule"                 element={<P role="PROFESSIONAL"><ProApprovalGate><Schedule /></ProApprovalGate></P>} />
                 <Route path="/earnings"                 element={<P role="PROFESSIONAL"><ProApprovalGate><Earnings /></ProApprovalGate></P>} />
 
                 {/* ── Admin ──────────────────────────────────────────────── */}

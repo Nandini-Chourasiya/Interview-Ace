@@ -69,6 +69,59 @@ public class UserService {
         return new MeResponse(u.getId(), u.getEmail(), u.getName(), u.getRole(), u.getAvatarUrl(), dev, pro);
     }
 
+    /**
+     * Role-agnostic public profile for viewing OTHER users (e.g. a professional
+     * opening the developer who requested a session). Personal fields (phone,
+     * DOB, payout details, resume) are deliberately excluded.
+     */
+    @Transactional(readOnly = true)
+    public com.interviewace.user.dto.PublicProfileDto publicProfile(Long userId) {
+        User u = users.findById(userId).orElseThrow(() -> ApiException.notFound("User"));
+        if (u.getRole() == Role.DEVELOPER) {
+            DeveloperProfile p = devProfiles.findById(userId).orElse(null);
+            return new com.interviewace.user.dto.PublicProfileDto(
+                u.getId(), u.getName(), u.getAvatarUrl(), "DEVELOPER",
+                p == null ? null : p.getHeadline(),
+                p == null ? null : p.getBio(),
+                p == null ? null : p.getDomain(),
+                p == null ? Set.of() : p.getSkills(),
+                p == null ? Set.of() : p.getLanguages(),
+                p == null ? null : p.getLinkedinUrl(),
+                p == null ? null : p.getGithubUrl(),
+                p == null ? null : p.getPortfolioUrl(),
+                p == null ? null : p.getLevel(),
+                p == null ? null : p.getXp(),
+                p == null ? null : p.getStreakDays(),
+                p == null ? null : p.getTotalSessions(),
+                p == null ? null : p.getCurrentLevel(),
+                null, null, null, null, null, null
+            );
+        }
+        if (u.getRole() == Role.PROFESSIONAL) {
+            ProfessionalProfile p = proProfiles.findById(userId).orElse(null);
+            return new com.interviewace.user.dto.PublicProfileDto(
+                u.getId(), u.getName(), u.getAvatarUrl(), "PROFESSIONAL",
+                p == null ? null : p.getHeadline(),
+                p == null ? null : p.getBio(),
+                p == null ? null : p.getDomain(),
+                p == null ? Set.of() : p.getSkills(),
+                p == null ? Set.of() : p.getLanguages(),
+                p == null ? null : p.getLinkedinUrl(),
+                p == null ? null : p.getGithubUrl(),
+                p == null ? null : p.getPortfolioUrl(),
+                null, null, null, null, null,
+                p == null ? null : p.getCompany(),
+                p == null ? null : p.getExperienceYears(),
+                p == null ? null : p.getHourlyRatePaise(),
+                p == null ? null : p.getRatingAvg(),
+                p == null ? null : p.getReviewCount(),
+                p == null ? null : p.isVerified()
+            );
+        }
+        // Admin accounts have no public profile.
+        throw ApiException.notFound("User");
+    }
+
     public MeResponse updateProfile(Long userId, UpdateProfileRequest req) {
         User u = users.findById(userId).orElseThrow(() -> ApiException.notFound("User"));
         if (req.name() != null && !req.name().isBlank()) u.setName(req.name().trim());

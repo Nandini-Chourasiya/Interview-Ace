@@ -27,8 +27,20 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest req) {
+    public ResponseEntity<com.interviewace.auth.dto.LoginResult> login(@Valid @RequestBody LoginRequest req) {
         return ResponseEntity.ok(auth.login(req));
+    }
+
+    public record OtpVerifyRequest(
+        @jakarta.validation.constraints.NotBlank String challengeId,
+        @jakarta.validation.constraints.NotBlank
+        @jakarta.validation.constraints.Pattern(regexp = "\\d{6}", message = "Code must be 6 digits")
+        String code) {}
+
+    /** Exchanges the sign-in challenge + emailed 6-digit code for tokens. */
+    @PostMapping("/login/otp")
+    public ResponseEntity<AuthResponse> loginOtp(@Valid @RequestBody OtpVerifyRequest req) {
+        return ResponseEntity.ok(auth.verifyLoginOtp(req.challengeId(), req.code()));
     }
 
     @PostMapping("/google")

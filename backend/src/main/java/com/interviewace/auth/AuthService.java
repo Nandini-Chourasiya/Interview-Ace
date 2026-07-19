@@ -88,21 +88,54 @@ public class AuthService {
         return issueTokens(user);
     }
 
-    public AuthResponse login(LoginRequest req) {
+    /** OTP challenges expire after this many seconds (single-use). */
+    public static final int OTP_TTL_SECONDS = 10 * 60;
+
+    public com.interviewace.auth.dto.LoginResult login(LoginRequest req) {
         User user = users.findByEmailIgnoreCase(req.email().toLowerCase().trim())
             .orElseThrow(() -> ApiException.unauthorized("Invalid email or password"));
         if (!encoder.matches(req.password(), user.getPasswordHash())) {
             throw ApiException.unauthorized("Invalid email or password");
         }
-        // Email must be verified before signing in (admins exempt). A fresh
-        // link is auto-sent (throttled) so the user is never stuck without one.
-        if (!user.isEmailVerified() && user.getRole() != Role.ADMIN) {
-            if (noRecentVerificationToken(user.getId())) {
-                sendVerificationEmail(user);
-            }
-            throw ApiException.forbidden(
-                "Please verify your email before signing in — we've sent a verification link to "
-                + user.getEmail() + ". Check your inbox (and spam folder).");
+        // Admins skip the OTP so a mail outage can never lock out the back office.
+        if (user.getRole() == Role.ADMIN) {
+            refreshTokens.revokeAllForUser(user.getId());
+            return com.interviewace.auth.dto.LoginResult.direct(issueTokens(user));
+        }
+        // Every sign-in requires an emailed 6-digit code. The challenge id and
+        // the code are stored as one combined token ("challengeId:code") — the
+        // combined string stays globally unique, and verification is a single
+        // exact lookup. Guessing a code without the challenge id is useless,
+        // and the /api/auth rate limit caps guesses with it.
+        String challengeId = randomToken();
+        String code = String.format("%06d", random.nextInt(1_000_000));
+        authTokens.save(new com.interviewace.auth.domain.AuthToken(
+            user.getId(), challengeId + ":" + code,
+            com.interviewace.auth.domain.AuthToken.Purpose.LOGIN_OTP,
+            Instant.now().plusSeconds(OTP_TTL_SECONDS)));
+        mailer.send(user.getEmail(), "Your InterviewAce sign-in code",
+            "Hi " + user.getName() + ",\n\nYour sign-in code is: " + code
+            + "\n\nIt expires in 10 minutes and can be used once."
+            + "\nIf you didn't try to sign in, you can ignore this email.");
+        return com.interviewace.auth.dto.LoginResult.challenge(challengeId, user.getEmail(), OTP_TTL_SECONDS);
+    }
+
+    /** Exchanges a login challenge + emailed code for tokens. */
+    public AuthResponse verifyLoginOtp(String challengeId, String code) {
+        var t = authTokens.findByTokenAndPurpose(challengeId + ":" + code.trim(),
+                com.interviewace.auth.domain.AuthToken.Purpose.LOGIN_OTP)
+            .filter(com.interviewace.auth.domain.AuthToken::isUsable)
+            .orElseThrow(() -> ApiException.unauthorized(
+                "Invalid or expired code — sign in again to get a fresh one."));
+        User user = users.findById(t.getUserId())
+            .orElseThrow(() -> ApiException.unauthorized("User no longer exists"));
+        t.setUsedAt(Instant.now());
+        authTokens.save(t);
+        // Entering a code that only the mailbox owner could know proves the
+        // email — no separate verification link needed after this.
+        if (!user.isEmailVerified()) {
+            user.setEmailVerified(true);
+            users.save(user);
         }
         // Revoke previous refresh tokens (simple session policy: one device at a time).
         refreshTokens.revokeAllForUser(user.getId());
@@ -235,20 +268,6 @@ public class AuthService {
         mailer.send(user.getEmail(), "Verify your InterviewAce email",
             "Hi " + user.getName() + ",\n\nConfirm your email (valid 24 hours):\n"
             + frontendUrl + "/verify-email?token=" + token);
-    }
-
-    /**
-     * True when the user has no usable EMAIL_VERIFY token issued in the last
-     * 5 minutes — throttles the auto-resend on repeated blocked logins so a
-     * retry loop can't flood the inbox.
-     */
-    private boolean noRecentVerificationToken(Long userId) {
-        return authTokens.findFirstByUserIdAndPurposeOrderByCreatedAtDesc(
-                userId, com.interviewace.auth.domain.AuthToken.Purpose.EMAIL_VERIFY)
-            .filter(com.interviewace.auth.domain.AuthToken::isUsable)
-            .filter(t -> t.getCreatedAt() != null
-                && t.getCreatedAt().isAfter(Instant.now().minusSeconds(5 * 60)))
-            .isEmpty();
     }
 
     public void verifyEmail(String token) {

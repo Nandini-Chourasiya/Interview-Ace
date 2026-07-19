@@ -7,5 +7,4 @@ import java.util.Optional;
 
 public interface AuthTokenRepository extends JpaRepository<AuthToken, Long> {
     Optional<AuthToken> findByTokenAndPurpose(String token, AuthToken.Purpose purpose);
-    Optional<AuthToken> findFirstByUserIdAndPurposeOrderByCreatedAtDesc(Long userId, AuthToken.Purpose purpose);
 }

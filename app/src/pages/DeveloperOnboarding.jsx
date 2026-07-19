@@ -495,9 +495,15 @@ export const DeveloperOnboarding = () => {
         // someone else: surface the duplicate error.
         if (e?.status === 409) {
           try {
-            await login(data.email, data.password);
-          } catch {
-            throw new Error("Email already registered");
+            const r = await login(data.email, data.password);
+            // Sign-in now requires an emailed OTP — the wizard can't collect
+            // it here, so send the user to the login page instead.
+            if (r?.otpRequired) {
+              throw new Error("This email is already registered — sign in from the login page (we've emailed you a code).");
+            }
+          } catch (err) {
+            throw err instanceof Error && err.message.includes("already registered")
+              ? err : new Error("Email already registered");
           }
         } else {
           throw e;

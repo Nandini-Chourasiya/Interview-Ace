@@ -56,6 +56,9 @@ export const Sessions = () => {
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewBody, setReviewBody] = useState("");
   const [reviewedIds, setReviewedIds] = useState(() => new Set());
+  // { sessionId: ReviewDto[] } for completed professional sessions — tells us
+  // who already reviewed, and carries the pro's feedback shown to the dev.
+  const [sessionReviews, setSessionReviews] = useState({});
 
   // Everything on this page comes from the database, with a poll so booking
   // decisions and session-state changes show up without a manual refresh.
@@ -127,6 +130,23 @@ export const Sessions = () => {
           (s.status === "SCHEDULED" && s.scheduledAt && new Date(s.scheduledAt) <= new Date(Date.now() + 30 * 60 * 1000))),
       };
     }));
+
+    // Reviews for completed professional sessions: who already rated, plus the
+    // professional's feedback for the developer. Best-effort — a stale backend
+    // without the endpoint just leaves the map empty.
+    const completedProIds = sesContent
+      .filter((s) => s.sessionType === "PROFESSIONAL" && (s.status || "").toUpperCase() === "COMPLETED")
+      .map((s) => s.id);
+    if (completedProIds.length) {
+      const pairs = await Promise.allSettled(
+        completedProIds.map((id) => api.get(`/api/sessions/${id}/review`).then((list) => [id, list]))
+      );
+      const map = {};
+      for (const p of pairs) {
+        if (p.status === "fulfilled" && Array.isArray(p.value[1])) map[p.value[0]] = p.value[1];
+      }
+      setSessionReviews(map);
+    }
 
     const gdContent = gdRes.status === "fulfilled" ? (gdRes.value || []) : [];
     setGdHistory(gdContent.map((g) => {
@@ -442,14 +462,18 @@ export const Sessions = () => {
                     {s.type === "GD" && s.xpEarned > 0 && (
                       <MetaTag className="text-success">+{s.xpEarned} XP</MetaTag>
                     )}
-                    {s.type === "PROFESSIONAL" && role !== "professional" && !reviewedIds.has(s.rawId) && (
-                      <Button size="sm" variant="outline" onClick={() => { setReviewFor(s.rawId); setReviewRating(5); setReviewBody(""); }}>
-                        Rate & review
-                      </Button>
-                    )}
-                    {s.type === "PROFESSIONAL" && reviewedIds.has(s.rawId) && (
-                      <MetaTag className="text-success">Reviewed ✓</MetaTag>
-                    )}
+                    {(() => {
+                      if (s.type !== "PROFESSIONAL") return null;
+                      // Server truth + optimistic local set: did *I* already review?
+                      const mine = (sessionReviews[s.rawId] || []).some((r) => r.raterId === user?.id) || reviewedIds.has(s.rawId);
+                      return mine ? (
+                        <MetaTag className="text-success">Reviewed ✓</MetaTag>
+                      ) : (
+                        <Button size="sm" variant="outline" onClick={() => { setReviewFor(s.rawId); setReviewRating(5); setReviewBody(""); }}>
+                          {role === "professional" ? "Rate & give feedback" : "Rate & review"}
+                        </Button>
+                      );
+                    })()}
                     {s.type === "PROFESSIONAL" && role !== "professional" && !disputedIds.has(s.rawId) && (
                       <Button size="sm" variant="ghost" className="!text-danger hover:!bg-danger/10" onClick={() => disputeSession(s)}>
                         Report issue
@@ -459,6 +483,20 @@ export const Sessions = () => {
                       <MetaTag className="text-warning">Under review</MetaTag>
                     )}
                   </div>
+                  {/* Feedback the other participant left about ME — this is how
+                      the developer reads the professional's suggestions. */}
+                  {s.type === "PROFESSIONAL" && (sessionReviews[s.rawId] || [])
+                    .filter((r) => r.rateeId === user?.id)
+                    .map((r) => (
+                      <div key={r.id} className="w-full rounded-xl border border-line bg-bg-tinted/40 p-4">
+                        <p className="eyebrow text-ink-3">
+                          {role === "professional" ? "Review from developer" : `Feedback from ${r.raterName || "your interviewer"}`}
+                          <span className="ml-2 text-warning">{"★".repeat(r.rating || 0)}</span>
+                          <span className="ml-1 text-ink-2">{r.rating}/5</span>
+                        </p>
+                        {r.body && <p className="mt-2 text-[13px] leading-[1.55] text-ink-2">{r.body}</p>}
+                      </div>
+                    ))}
                 </Row>
               ))}
             </ul>
@@ -467,7 +505,9 @@ export const Sessions = () => {
           {/* Inline review form */}
           {reviewFor != null && (
             <div className="mt-6 rounded-2xl border border-line bg-bg-elevated p-6">
-              <p className="eyebrow text-ink-3 mb-3">Rate this session</p>
+              <p className="eyebrow text-ink-3 mb-3">
+                {role === "professional" ? "Rate this session & leave suggestions for the developer" : "Rate this session"}
+              </p>
               <div className="flex items-center gap-1">
                 {[1, 2, 3, 4, 5].map((n) => (
                   <button key={n} onClick={() => setReviewRating(n)} className={cn("text-[22px] transition-colors", n <= reviewRating ? "text-warning" : "text-ink-4 hover:text-ink-2")} aria-label={`${n} star`}>★</button>
@@ -478,7 +518,9 @@ export const Sessions = () => {
                 value={reviewBody}
                 onChange={(e) => setReviewBody(e.target.value)}
                 maxLength={2000}
-                placeholder="What went well? What could be better? (optional)"
+                placeholder={role === "professional"
+                  ? "Suggestions for the developer — what went well, what should they work on next? (they'll see this and get it by email)"
+                  : "What went well? What could be better? (optional)"}
                 className="mt-4 w-full rounded-xl border border-line bg-bg p-3 text-[13.5px] text-ink focus:outline-none focus:border-line-strong"
                 rows={3}
               />

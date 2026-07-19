@@ -23,4 +23,10 @@ public class ReviewController {
                                             @Valid @RequestBody CreateReviewDto dto) {
         return ResponseEntity.ok(reviews.create(CurrentUser.id(), sessionId, dto));
     }
+
+    /** Both participants' reviews for this session (participants only). */
+    @GetMapping
+    public ResponseEntity<java.util.List<ReviewDto>> forSession(@PathVariable Long sessionId) {
+        return ResponseEntity.ok(reviews.listForSession(CurrentUser.id(), sessionId));
+    }
 }

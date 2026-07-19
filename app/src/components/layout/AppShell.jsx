@@ -34,7 +34,6 @@ const PRO_NAV = [
   { label: "Dashboard", to: "/dashboard/professional", icon: "home" },
   { label: "Requests", to: "/requests", icon: "inbox", badgeKey: "requests" },
   { label: "My Sessions", to: "/sessions", icon: "calendar" },
-  { label: "Schedule", to: "/schedule", icon: "clock" },
   { label: "Earnings", to: "/earnings", icon: "wallet" },
   { label: "Community", to: "/community", icon: "message" },
   { label: "My Profile", to: "/profile/me", icon: "user" },
@@ -285,14 +284,18 @@ export const AppShell = ({ children, role: roleProp, title, subtitle, action }) 
         </nav>
 
         <div className="border-t border-line p-3">
-          <Link to="/profile/me" className="flex items-center gap-3 rounded-xl px-2 py-2 hover:bg-bg-tinted/50 transition-colors">
-            <Avatar initials={user.initials} src={user.avatarUrl} color={user.color} size="md" online />
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-[13px] font-medium text-ink">{user.name}</p>
-              <p className="truncate text-[11.5px] text-ink-3">{user.subline}</p>
-            </div>
+          {/* ThemeToggle lives OUTSIDE the profile link — clicking it must only
+              switch the theme, never navigate to the profile page. */}
+          <div className="flex items-center gap-3 rounded-xl px-2 py-2 hover:bg-bg-tinted/50 transition-colors">
+            <Link to="/profile/me" className="flex min-w-0 flex-1 items-center gap-3">
+              <Avatar initials={user.initials} src={user.avatarUrl} color={user.color} size="md" online />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[13px] font-medium text-ink">{user.name}</p>
+                <p className="truncate text-[11.5px] text-ink-3">{user.subline}</p>
+              </div>
+            </Link>
             <ThemeToggle />
-          </Link>
+          </div>
         </div>
       </aside>
 
@@ -387,8 +390,8 @@ export const AppShell = ({ children, role: roleProp, title, subtitle, action }) 
                         the developer experience. */}
                     {(role === "professional" ? [
                       { to: "/requests", label: "View session requests" },
-                      { to: "/schedule", label: "Edit weekly schedule" },
                       { to: "/sessions", label: "My sessions" },
+                      { to: "/earnings", label: "Earnings" },
                       { to: "/community", label: "Community" },
                     ] : [
                       { to: "/interview/ai", label: "Start AI interview" },

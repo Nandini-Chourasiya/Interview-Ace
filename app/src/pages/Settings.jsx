@@ -133,6 +133,7 @@ export const Settings = () => {
   const [earnings, setEarnings] = useState(null);
   const [earningTxns, setEarningTxns] = useState(null);
   const [billingLoading, setBillingLoading] = useState(false);
+  const [billingError, setBillingError] = useState(false);
 
   // ── Account state ──────────────────────────────────────────────────────────
   const [email, setEmail] = useState(authUser?.email || "");
@@ -288,8 +289,11 @@ export const Settings = () => {
   };
 
   // ── Billing data ─────────────────────────────────────────────────────────────
+  // Loads at most once per attempt: a failure sets billingError (rendered
+  // inline with a Retry button) instead of re-running the effect forever and
+  // stacking error toasts.
   useEffect(() => {
-    if (section !== 3 || billingLoading || payments || earnings) return;
+    if (section !== 3 || billingLoading || billingError || payments || earnings) return;
     setBillingLoading(true);
     const load = isPro
       ? Promise.all([
@@ -297,8 +301,8 @@ export const Settings = () => {
           api.get("/api/payments/earnings/transactions?size=20"),
         ]).then(([e, t]) => { setEarnings(e); setEarningTxns(t.content || []); })
       : api.get("/api/payments?size=20").then((p) => setPayments(p.content || []));
-    load.catch(() => toast.error("Couldn't load billing data.")).finally(() => setBillingLoading(false));
-  }, [section, isPro, billingLoading, payments, earnings]);
+    load.catch(() => setBillingError(true)).finally(() => setBillingLoading(false));
+  }, [section, isPro, billingLoading, billingError, payments, earnings]);
 
   const fmtInr = (paise) => `₹${((paise || 0) / 100).toLocaleString("en-IN", { maximumFractionDigits: 0 })}`;
   const fmtDate = (iso) => iso ? new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "—";
@@ -677,7 +681,16 @@ export const Settings = () => {
                   <p className="py-6 text-center text-[13px] text-ink-3">Loading…</p>
                 )}
 
-                {!billingLoading && isPro && earnings && (
+                {!billingLoading && billingError && (
+                  <div className="rounded-xl border border-dashed border-line p-6 text-center">
+                    <p className="text-[13.5px] text-ink-2">Couldn&rsquo;t load billing data.</p>
+                    <Button variant="outline" size="sm" className="mt-3" onClick={() => setBillingError(false)}>
+                      Try again
+                    </Button>
+                  </div>
+                )}
+
+                {!billingLoading && !billingError && isPro && earnings && (
                   <>
                     <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
                       {[
@@ -715,7 +728,7 @@ export const Settings = () => {
                   </>
                 )}
 
-                {!billingLoading && !isPro && (
+                {!billingLoading && !billingError && !isPro && (
                   <div className="rounded-xl border border-line bg-bg-elevated overflow-hidden">
                     {!payments?.length ? (
                       <p className="py-8 text-center text-[13px] text-ink-3">No payments yet.</p>

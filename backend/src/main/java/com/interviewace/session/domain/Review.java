@@ -6,14 +6,17 @@ import org.hibernate.annotations.CreationTimestamp;
 import java.time.Instant;
 
 @Entity
-@Table(name = "review")
+@Table(name = "review", uniqueConstraints =
+    @UniqueConstraint(name = "uq_review_session_rater", columnNames = {"session_id", "rater_id"}))
 public class Review {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "session_id", nullable = false, unique = true)
+    // One review per PARTICIPANT per session — the developer and the
+    // professional each rate the other.
+    @Column(name = "session_id", nullable = false)
     private Long sessionId;
 
     @Column(name = "rater_id", nullable = false)

@@ -10,7 +10,9 @@ import java.util.Optional;
 
 public interface ReviewRepository extends JpaRepository<Review, Long> {
 
-    Optional<Review> findBySessionId(Long sessionId);
+    Optional<Review> findBySessionIdAndRaterId(Long sessionId, Long raterId);
+
+    List<Review> findBySessionIdOrderByCreatedAtAsc(Long sessionId);
 
     Page<Review> findByRateeIdOrderByCreatedAtDesc(Long rateeId, Pageable pageable);
 

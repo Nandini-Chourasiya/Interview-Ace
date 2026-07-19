@@ -23,5 +23,7 @@ public record ProfessionalDetailDto(
     String githubUrl,
     String portfolioUrl,
     Set<String> skills,
-    Set<String> languages
+    Set<String> languages,
+    // Focus areas picked at onboarding — drives the booking form's options.
+    Set<String> domains
 ) {}

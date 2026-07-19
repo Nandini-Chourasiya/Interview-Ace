@@ -19,9 +19,7 @@ const initialsOf = (n) => {
 const COLORS = ["#d6f33d", "#178a5a", "#b8a3ff", "#ffb59a", "#e9f97a", "#ff8676", "#15163b"];
 const colorFor = (id) => COLORS[(Number(id) || 0) % COLORS.length];
 
-const TABS = ["About", "Skills", "Reviews", "Availability"];
-
-const DAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const TABS = ["About", "Skills", "Reviews"];
 
 const copyProfileLink = async (id) => {
   try {
@@ -81,9 +79,10 @@ export const Profile = () => {
   const { user: authUser } = useAuth();
   const isMe = !userId || userId === "me";
   const [otherUser, setOtherUser] = useState(null);
+  const [otherLoading, setOtherLoading] = useState(!(!userId || userId === "me"));
   const [reviews, setReviews] = useState([]);
-  const [availability, setAvailability] = useState([]); // [{day,hour,status}]
   const [stats, setStats] = useState(null); // real session counters for self
+  const [tab, setTab] = useState(0);
 
   useEffect(() => {
     if (!isMe) return;
@@ -94,13 +93,23 @@ export const Profile = () => {
     return () => { cancelled = true; };
   }, [isMe]);
 
-  // For other users — fetch from /api/professionals/{id} (or pro list fallback)
+  // For other users — professionals come from /api/professionals/{id}; anyone
+  // else (developers) from the role-agnostic /api/users/{id}/profile, so a
+  // professional can open the developer who sent them a request.
   useEffect(() => {
     if (isMe || !userId) return;
     let cancelled = false;
-    api.get(`/api/professionals/${userId.replace(/^p/, "")}`)
-      .then((d) => { if (!cancelled) setOtherUser(d); })
-      .catch(() => {});
+    const id = userId.replace(/^p/, "");
+    setOtherLoading(true);
+    setOtherUser(null);
+    api.get(`/api/professionals/${id}`)
+      .then((d) => { if (!cancelled) setOtherUser({ ...d, role: "PROFESSIONAL" }); })
+      .catch(() =>
+        api.get(`/api/users/${id}/profile`)
+          .then((d) => { if (!cancelled) setOtherUser(d); })
+          .catch(() => {})
+      )
+      .finally(() => { if (!cancelled) setOtherLoading(false); });
     return () => { cancelled = true; };
   }, [userId, isMe]);
 
@@ -115,32 +124,37 @@ export const Profile = () => {
     return () => { cancelled = true; };
   }, [isMe, userId, authUser?.id]);
 
-  // Fetch real availability (self only — own weekly grid)
-  useEffect(() => {
-    if (!isMe) return;
-    let cancelled = false;
-    api.get("/api/me/availability")
-      .then((res) => { if (!cancelled) setAvailability(res.slots || []); })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, [isMe]);
+  // Spinner while another user's profile is still loading — never flash the
+  // "Not found" fallback before the fetch has actually finished.
+  if (!isMe && otherLoading) {
+    return (
+      <AppShell>
+        <div className="flex items-center justify-center py-24">
+          <div className="h-8 w-8 animate-spin rounded-full border-2 border-line border-t-ink" />
+        </div>
+      </AppShell>
+    );
+  }
 
   let p;
   if (isMe) {
     p = fromAuthUser(authUser) || { id: "me", name: "Loading…", initials: "??", headline: "", color: "#d6f33d", skills: [], langs: [], bio: "", company: "", experience: 0, rating: 0, reviews: 0, rate: 0, domain: "", responseRate: 0, responseMin: 0, online: true, verified: false };
+    p.isPro = authUser ? authUser.role === "PROFESSIONAL" : role === "professional";
   } else if (otherUser) {
+    const isDev = otherUser.role === "DEVELOPER";
     p = {
       id: `p${otherUser.id}`,
+      isPro: !isDev,
       name: otherUser.name,
       initials: initialsOf(otherUser.name),
-      headline: otherUser.headline || "",
+      headline: otherUser.headline || (isDev ? "Developer" : ""),
       company: otherUser.company || "",
       experience: otherUser.experienceYears || 0,
       rating: otherUser.rating ? Number(otherUser.rating) : 0,
       reviews: otherUser.reviewCount || 0,
       rate: otherUser.hourlyRatePaise ? Math.round(otherUser.hourlyRatePaise / 100) : 0,
-      online: otherUser.available,
-      verified: otherUser.verified,
+      online: isDev ? true : otherUser.available,
+      verified: otherUser.verified || false,
       skills: Array.from(otherUser.skills || []),
       domain: otherUser.domain || "",
       langs: Array.from(otherUser.languages || []),
@@ -152,12 +166,22 @@ export const Profile = () => {
       linkedinUrl: otherUser.linkedinUrl,
       githubUrl: otherUser.githubUrl,
       portfolioUrl: otherUser.portfolioUrl,
+      // Developer public stats (null for professionals)
+      level: otherUser.level,
+      xp: otherUser.xp,
+      streakDays: otherUser.streakDays,
+      totalSessions: otherUser.totalSessions,
+      currentLevel: otherUser.currentLevel,
     };
   } else {
-    p = { id: userId || "?", name: "Not found", initials: "??", headline: "This professional couldn't be loaded.", color: "#888", skills: [], langs: [], bio: "", company: "", experience: 0, rating: 0, reviews: 0, rate: 0, domain: "", responseRate: 0, responseMin: 0, online: false, verified: false };
+    p = { id: userId || "?", isPro: true, name: "Not found", initials: "??", headline: "This profile couldn't be loaded.", color: "#888", skills: [], langs: [], bio: "", company: "", experience: 0, rating: 0, reviews: 0, rate: 0, domain: "", responseRate: 0, responseMin: 0, online: false, verified: false };
   }
 
-  const [tab, setTab] = useState(0);
+  // A developer profile has no reviews to show — drop that tab entirely.
+  const tabs = !isMe && !p.isPro ? ["About", "Skills"] : TABS;
+  // Clamp: switching from a pro profile (3 tabs) to a dev profile (2 tabs)
+  // must not leave the tab index pointing at a tab that no longer exists.
+  const activeTab = tab < tabs.length ? tab : 0;
 
   return (
     <AppShell>
@@ -186,17 +210,17 @@ export const Profile = () => {
                   <Button variant="outline" onClick={() => copyProfileLink(authUser?.id)}>Share profile</Button>
                   <Link to="/settings"><Button>Edit profile</Button></Link>
                 </>
-              ) : (
+              ) : p.isPro ? (
                 <Link to={`/book/${String(p.id).replace(/^p/, "")}`}>
                   <Button>Book session →</Button>
                 </Link>
-              )}
+              ) : null}
             </div>
           </div>
 
           {/* Stats row */}
           <div className="mt-8 grid grid-cols-2 gap-4 lg:grid-cols-5 lg:gap-6">
-            {(role === "professional" || !isMe
+            {((isMe ? role === "professional" : p.isPro)
               ? [
                   { l: "Total sessions", v: stats?.totalSessions ?? p.reviews },
                   // Rating protection: a professional with no reviews yet reads
@@ -223,14 +247,14 @@ export const Profile = () => {
 
           {/* Tabs */}
           <nav className="mt-10 flex gap-1 overflow-x-auto border-b border-line">
-            {TABS.map((t, i) => (
-              <button key={t} onClick={() => setTab(i)} className={cn("eyebrow whitespace-nowrap px-4 py-3 transition-colors", tab === i ? "text-ink border-b-2 border-ink -mb-px" : "text-ink-3 hover:text-ink")}>{t}</button>
+            {tabs.map((t, i) => (
+              <button key={t} onClick={() => setTab(i)} className={cn("eyebrow whitespace-nowrap px-4 py-3 transition-colors", activeTab === i ? "text-ink border-b-2 border-ink -mb-px" : "text-ink-3 hover:text-ink")}>{t}</button>
             ))}
           </nav>
 
-          <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-3 anim-fade-up" key={tab}>
+          <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-3 anim-fade-up" key={activeTab}>
             <div className="lg:col-span-2">
-              {tab === 0 && (
+              {activeTab === 0 && (
                 <div className="space-y-10">
                   <div>
                     <p className="eyebrow text-ink-3">About</p>
@@ -238,7 +262,9 @@ export const Profile = () => {
                       <p className="display mt-4 text-[19px] leading-[1.55] text-ink lg:text-[21px]">{p.bio}</p>
                     ) : (
                       <p className="mt-4 text-[15px] text-ink-3">
-                        {isMe ? "Add a bio in Settings so developers know who they're booking." : "This professional hasn't added a bio yet."}
+                        {isMe
+                          ? "Add a bio in Settings so developers know who they're booking."
+                          : `This ${p.isPro ? "professional" : "developer"} hasn't added a bio yet.`}
                       </p>
                     )}
                   </div>
@@ -284,7 +310,7 @@ export const Profile = () => {
                 </div>
               )}
 
-              {tab === 1 && (
+              {activeTab === 1 && (
                 <div className="space-y-6">
                   <div>
                     <p className="eyebrow text-ink-3 mb-3">Core skills</p>
@@ -309,7 +335,7 @@ export const Profile = () => {
                 </div>
               )}
 
-              {tab === 2 && (() => {
+              {activeTab === 2 && (() => {
                 const total = reviews.length;
                 const avg = total ? (reviews.reduce((s, r) => s + (r.rating || 0), 0) / total) : (p.rating || 0);
                 const dist = [5, 4, 3, 2, 1].map((star) => ({
@@ -372,59 +398,6 @@ export const Profile = () => {
                 );
               })()}
 
-              {tab === 3 && (() => {
-                // Group real availability slots by day
-                const byDay = DAY_LABELS.map((_, di) =>
-                  availability
-                    .filter((s) => s.day === di && s.status === "AVAILABLE")
-                    .map((s) => String(s.hour).padStart(2, "0") + ":00")
-                    .sort()
-                );
-                const hasAny = byDay.some((d) => d.length > 0);
-
-                if (!isMe) {
-                  return (
-                    <div className="rounded-2xl border border-dashed border-line p-10 text-center">
-                      <p className="text-[14px] text-ink-2">Send a request to see this professional's open slots.</p>
-                      <p className="mt-1 eyebrow text-ink-4">Availability is confirmed at booking time.</p>
-                    </div>
-                  );
-                }
-
-                return (
-                  <div>
-                    <div className="mb-5 flex items-center justify-between">
-                      <p className="eyebrow text-ink-3">Your weekly availability</p>
-                      <Link to="/schedule" className="eyebrow text-ink-3 hover:text-ink transition-colors">Edit schedule →</Link>
-                    </div>
-                    {!hasAny ? (
-                      <div className="rounded-2xl border border-dashed border-line p-10 text-center">
-                        <p className="text-[14px] text-ink-2">No open hours set yet.</p>
-                        <Link to="/schedule"><Button size="sm" className="mt-3">Set your schedule</Button></Link>
-                      </div>
-                    ) : (
-                      <div className="overflow-x-auto"><div className="grid min-w-[640px] grid-cols-7 gap-2 text-center">
-                        {DAY_LABELS.map((d, di) => (
-                          <div key={d} className="rounded-xl border border-line bg-bg-elevated p-3">
-                            <p className="eyebrow text-ink-3">{d}</p>
-                            <div className="mt-3 space-y-1.5">
-                              {byDay[di].length === 0 ? (
-                                <p className="eyebrow text-ink-4 py-1">—</p>
-                              ) : (
-                                byDay[di].map((t) => (
-                                  <span key={t} className="block w-full pill px-2 py-1 text-[11px] font-mono bg-brand-emerald/20 text-brand-emerald">
-                                    {t}
-                                  </span>
-                                ))
-                              )}
-                            </div>
-                          </div>
-                        ))}
-                      </div></div>
-                    )}
-                  </div>
-                );
-              })()}
             </div>
 
             {/* Right side booking card */}
@@ -438,7 +411,7 @@ export const Profile = () => {
                     <Button variant="outline" className="w-full" size="lg" onClick={() => copyProfileLink(authUser?.id)}>Copy share link</Button>
                   </div>
                 </div>
-              ) : (
+              ) : p.isPro ? (
                 <div className="rounded-3xl border border-line bg-bg-elevated p-6">
                   <p className="display text-[28px] leading-none">₹{p.rate.toLocaleString()}<span className="text-[14px] text-ink-3"> / hr</span></p>
                   <p className="mt-2 eyebrow text-ink-3">Most pros · 30, 45, 60 min sessions</p>
@@ -454,6 +427,14 @@ export const Profile = () => {
                     <li className="flex items-center gap-2"><Tick /> Recording optional, off by default</li>
                     <li className="flex items-center gap-2"><Tick /> 100% refund if session doesn&rsquo;t happen</li>
                   </ul>
+                </div>
+              ) : (
+                <div className="rounded-3xl border border-line bg-bg-elevated p-6">
+                  <p className="eyebrow text-ink-3">Developer</p>
+                  <p className="mt-3 text-[14px] leading-[1.55] text-ink-2">
+                    {p.currentLevel ? `${p.currentLevel} · ` : ""}practising on InterviewAce
+                    {p.domain ? ` · targeting ${p.domain}` : ""}.
+                  </p>
                 </div>
               )}
             </aside>

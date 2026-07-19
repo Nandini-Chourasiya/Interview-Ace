@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Wizard } from "@/components/auth/Wizard";
 import { Input, Textarea, Select } from "@/components/ui/Input";
-import { ChipMultiSelect, ChipSingle, Chip } from "@/components/ui/ChipSelect";
+import { ChipMultiSelect, ChipSingle } from "@/components/ui/ChipSelect";
 import { FileDropzone } from "@/components/ui/FileDropzone";
 import { useAuth } from "@/lib/auth";
 import { api } from "@/lib/api";
@@ -140,87 +140,108 @@ const AvatarUpload = ({ value, onChange }) => {
   );
 };
 
-// ─── Skills with manual add ───────────────────────────────────────────────────
-const SkillsSelect = ({ value = [], onChange, skillPool, onAddCustomSkill }) => {
-  const [inputVal, setInputVal] = useState("");
+// ─── Dropdown multi-select with an "Other" free-text option ───────────────────
+// Selections come from a dropdown; choosing "Other" reveals a text input so the
+// user can type their own entry. Custom entries are saved on the USER's own
+// profile only — they are never added to the shared suggestion catalog.
+const OTHER_OPTION = "__other__";
+const DropdownMultiSelect = ({ label, value = [], onChange, options, min, max, hint, otherPlaceholder, maxLen = 80 }) => {
+  const [showOther, setShowOther] = useState(false);
+  const [otherVal, setOtherVal] = useState("");
 
-  const handleAdd = () => {
-    const trimmed = inputVal.trim();
+  const remaining = options.filter((o) => !value.includes(o));
+  const minMet = value.length >= min;
+
+  const add = (v) => {
+    if (!v || value.includes(v) || value.length >= max) return;
+    onChange([...value, v]);
+  };
+
+  const addOther = () => {
+    const trimmed = otherVal.trim().slice(0, maxLen);
     if (!trimmed) return;
-    // Normalize: title-case first letter
     const normalized = trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
-    if (!skillPool.includes(normalized)) {
-      onAddCustomSkill(normalized);
-    }
-    if (!value.includes(normalized)) {
-      onChange([...value, normalized]);
-    }
-    setInputVal("");
+    // Reuse an existing option on a case-insensitive match to avoid duplicates.
+    const existing = [...options, ...value].find((s) => s.toLowerCase() === normalized.toLowerCase());
+    add(existing || normalized);
+    setOtherVal("");
+    setShowOther(false);
   };
-
-  const handleKeyDown = (e) => {
-    if (e.key === "Enter") { e.preventDefault(); handleAdd(); }
-  };
-
-  const toggle = (skill) => {
-    if (value.includes(skill)) onChange(value.filter((s) => s !== skill));
-    else if (value.length < MAX_SKILLS) onChange([...value, skill]);
-  };
-
-  const minMet = value.length >= MIN_SKILLS;
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-3">
       <div className="flex items-baseline justify-between">
-        <label className="eyebrow text-ink-3">
-          Skills you have <span className="text-danger">*</span>
-        </label>
+        <label className="eyebrow text-ink-3">{label} <span className="text-danger">*</span></label>
         <span className={`eyebrow ${minMet ? "text-success" : "text-danger"}`}>
-          {value.length}/{MAX_SKILLS} {!minMet && `· need ${MIN_SKILLS - value.length} more`}
+          {value.length}/{max} {!minMet && `· need ${min - value.length} more`}
         </span>
       </div>
+      {hint && <p className="text-[12px] text-ink-3 -mt-1">{hint}</p>}
 
-      {/* Hint */}
-      <p className="text-[12px] text-ink-3 -mt-1">
-        Select at least {MIN_SKILLS} skills. Interviews will be calibrated to these.
-      </p>
+      {/* Selected entries as removable chips */}
+      {value.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {value.map((v) => (
+            <span key={v} className="pill inline-flex items-center gap-1.5 border border-ink bg-ink px-3 py-1.5 text-[12.5px] font-medium text-bg">
+              {v}
+              <button
+                type="button"
+                onClick={() => onChange(value.filter((x) => x !== v))}
+                aria-label={`Remove ${v}`}
+                className="opacity-70 transition-opacity hover:opacity-100"
+              >
+                ✕
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
 
-      {/* Chip grid */}
-      <div className="flex flex-wrap gap-2">
-        {skillPool.map((skill) => (
-          <Chip
-            key={skill}
-            active={value.includes(skill)}
-            onClick={() => toggle(skill)}
-          >
-            {skill}
-          </Chip>
-        ))}
-      </div>
+      <Select
+        value=""
+        onChange={(e) => {
+          const v = e.target.value;
+          if (v === OTHER_OPTION) setShowOther(true);
+          else if (v) add(v);
+        }}
+        disabled={value.length >= max}
+        aria-label={label}
+      >
+        <option value="" disabled>
+          {value.length >= max ? `Maximum ${max} selected — remove one to change` : "Select from the list…"}
+        </option>
+        {remaining.map((o) => <option key={o} value={o}>{o}</option>)}
+        <option value={OTHER_OPTION}>Other (type your own)</option>
+      </Select>
 
-      {/* Manual add */}
-      <div className="flex items-center gap-2 rounded-xl border border-line bg-bg-elevated px-3 py-2">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="shrink-0 text-ink-3">
-          <circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/>
-        </svg>
-        <input
-          type="text"
-          value={inputVal}
-          onChange={(e) => setInputVal(e.target.value)}
-          onKeyDown={handleKeyDown}
-          placeholder="Type a skill not listed above and press Enter…"
-          className="flex-1 bg-transparent text-[13px] text-ink outline-none placeholder:text-ink-4"
-        />
-        {inputVal.trim() && (
+      {showOther && (
+        <div className="flex items-center gap-2 rounded-xl border border-line bg-bg-elevated px-3 py-2">
+          <input
+            type="text"
+            autoFocus
+            value={otherVal}
+            onChange={(e) => setOtherVal(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addOther(); } }}
+            placeholder={otherPlaceholder}
+            maxLength={maxLen}
+            className="flex-1 bg-transparent text-[13px] text-ink outline-none placeholder:text-ink-4"
+          />
           <button
             type="button"
-            onClick={handleAdd}
+            onClick={addOther}
             className="pill border border-ink bg-ink px-2.5 py-1 text-[11px] text-bg transition-colors hover:opacity-80"
           >
             + Add
           </button>
-        )}
-      </div>
+          <button
+            type="button"
+            onClick={() => { setShowOther(false); setOtherVal(""); }}
+            className="text-[12px] text-ink-3 hover:text-ink transition-colors"
+          >
+            Cancel
+          </button>
+        </div>
+      )}
     </div>
   );
 };
@@ -266,9 +287,10 @@ const Step2 = ({ data, update }) => (
 const Step3 = ({ data, update }) => {
   const [skillPool, setSkillPool] = useState(BASE_SKILLS);
 
-  // Load the shared, persistent skill catalog so custom skills added by earlier
-  // users appear as suggestions. Public endpoint — works before the new user
-  // has signed up. Falls back to the built-in list on any error.
+  // Load the shared skill catalog (seeded suggestions only — custom entries a
+  // user types stay on their own profile and never enter this catalog).
+  // Public endpoint — works before the new user has signed up. Falls back to
+  // the built-in list on any error.
   useEffect(() => {
     let cancelled = false;
     api.get("/api/public/skills")
@@ -282,25 +304,29 @@ const Step3 = ({ data, update }) => {
     return () => { cancelled = true; };
   }, []);
 
-  const handleAddCustomSkill = (skill) => {
-    setSkillPool((prev) => (prev.includes(skill) ? prev : [...prev, skill]));
-  };
-
   return (
     <div className="flex flex-col gap-8">
-      <SkillsSelect
+      <DropdownMultiSelect
+        label="Skills you have"
+        hint={`Select at least ${MIN_SKILLS} skills — interviews will be calibrated to these. Choose "Other" to add one that isn't listed.`}
+        options={skillPool}
         value={data.skills || []}
         onChange={(v) => update({ skills: v })}
-        skillPool={skillPool}
-        onAddCustomSkill={handleAddCustomSkill}
+        min={MIN_SKILLS}
+        max={MAX_SKILLS}
+        otherPlaceholder="Type your skill and press Enter…"
+        maxLen={80}
       />
-      <ChipMultiSelect
-        label="Domains you're targeting *"
+      <DropdownMultiSelect
+        label="Domains you're targeting"
+        hint={`Pick ${MIN_DOMAINS}–${MAX_DOMAINS} domains. Choose "Other" to add your own.`}
         options={DOMAINS}
         value={data.domains || []}
         onChange={(v) => update({ domains: v })}
+        min={MIN_DOMAINS}
         max={MAX_DOMAINS}
-        hint={`Pick ${MIN_DOMAINS}–${MAX_DOMAINS} domains`}
+        otherPlaceholder="Type your domain and press Enter…"
+        maxLen={40}
       />
       <ChipMultiSelect
         label="Languages you speak *"
@@ -329,12 +355,14 @@ const Step4 = ({ data, update }) => (
   </div>
 );
 
-const Step6 = ({ data, update }) => (
-  <FileDropzone file={data.resume} onChange={(f) => update({ resume: f })} />
-);
-
-const Step7 = ({ data, update }) => (
+// Resume, short bio and the profile-completeness preview live in ONE final step.
+const Step5Resume = ({ data, update }) => (
   <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-1.5">
+      <label className="eyebrow text-ink-3">Resume <span className="text-danger">*</span></label>
+      <FileDropzone file={data.resume} onChange={(f) => update({ resume: f })} />
+    </div>
+
     <Textarea
       label="Short bio *"
       rows={4}
@@ -423,14 +451,9 @@ const validateStep4 = (d) => {
   return errs;
 };
 
-const validateStep6 = (d) => {
+const validateStep5Resume = (d) => {
   const errs = [];
   if (!d.resume) errs.push("Please upload your resume");
-  return errs;
-};
-
-const validateStep7 = (d) => {
-  const errs = [];
   if (!d.bio?.trim()) errs.push("Short bio is required");
   else if (d.bio.trim().length < 30) errs.push("Bio should be at least 30 characters");
   return errs;
@@ -442,8 +465,7 @@ const STEPS = [
   { eyebrow: "02 · Education", title: "Where did you study?", subtitle: "Helps professionals tailor sessions to your background.", component: Step2, validate: validateStep2 },
   { eyebrow: "03 · Skills & domains", title: "What are you good at?", subtitle: "Pick honestly — interviews will be calibrated to these.", component: Step3, validate: validateStep3 },
   { eyebrow: "04 · Social profiles", title: "Show us where you live online.", subtitle: "We'll auto-pull your latest activity to suggest sessions.", component: Step4, validate: validateStep4 },
-  { eyebrow: "05 · Resume", title: "Upload your resume.", subtitle: "AI will read it and tailor every interview to your background.", component: Step6, validate: validateStep6 },
-  { eyebrow: "06 · Final", title: "One last polish.", subtitle: "Your bio shows up everywhere. Make it sound like you.", component: Step7, validate: validateStep7 },
+  { eyebrow: "05 · Resume & bio", title: "One last polish.", subtitle: "Your resume tailors every interview; your bio shows up everywhere.", component: Step5Resume, validate: validateStep5Resume },
 ];
 
 export const DeveloperOnboarding = () => {
@@ -510,12 +532,9 @@ export const DeveloperOnboarding = () => {
     if (data.avatarFile) {
       try { await api.upload("/api/me/avatar", data.avatarFile); } catch {}
     }
-    if (data.resumeFile) {
-      try { await api.upload("/api/me/resume", data.resumeFile); } catch {}
+    if (data.resume) {
+      try { await api.upload("/api/me/resume", data.resume); } catch {}
     }
-
-    // Trigger verification email on first onboarding completion
-    try { await api.post("/api/auth/send-verification"); } catch {}
 
     // Refresh the cached profile so route guards see onboarding as complete.
     try { await refreshMe(); } catch {}

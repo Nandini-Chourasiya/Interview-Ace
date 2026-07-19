@@ -4,9 +4,11 @@
 // string — that's how the "year 45766" corruption happened.
 
 /** Developers may propose sessions at most this many days ahead. */
-export const BOOKING_WINDOW_DAYS = 30;
+export const BOOKING_WINDOW_DAYS = 7;
 /** …and at least this far in the future, so pros have time to respond. */
 export const BOOKING_MIN_LEAD_MS = 60 * 60 * 1000; // 1 hour
+/** Two proposed times must be at least this far apart (no duplicates either). */
+export const SLOT_MIN_GAP_MS = 5 * 60 * 1000; // 5 minutes
 
 /** "Monday, 14 July 2026" — or "—" if the value is missing/unparseable. */
 export const fmtDateLong = (iso) => {
@@ -58,6 +60,9 @@ export const slotProblem = (value) => {
   const d = new Date(value);
   if (isNaN(d)) return "isn't a valid date";
   if (d.getTime() <= Date.now()) return "is in the past";
+  if (d.getTime() < Date.now() + BOOKING_MIN_LEAD_MS) {
+    return "is less than 1 hour from now";
+  }
   if (d.getTime() > Date.now() + BOOKING_WINDOW_DAYS * 24 * 60 * 60 * 1000) {
     return `is beyond the next ${BOOKING_WINDOW_DAYS} days`;
   }

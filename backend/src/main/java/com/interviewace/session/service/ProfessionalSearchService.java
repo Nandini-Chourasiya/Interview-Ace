@@ -127,7 +127,7 @@ public class ProfessionalSearchService {
             p.getResponseRatePct(), p.getAvgResponseMin(),
             p.isVerified(), p.isAvailable(),
             p.getLinkedinUrl(), p.getGithubUrl(), p.getPortfolioUrl(),
-            p.getSkills(), p.getLanguages()
+            p.getSkills(), p.getLanguages(), p.getDomains()
         );
     }
 }

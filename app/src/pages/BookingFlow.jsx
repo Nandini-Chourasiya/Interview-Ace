@@ -7,7 +7,7 @@ import { Avatar } from "@/components/ui/Avatar";
 import { api, ApiError } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import {
-  BOOKING_WINDOW_DAYS, bookingMinInput, bookingMaxInput,
+  BOOKING_WINDOW_DAYS, SLOT_MIN_GAP_MS, bookingMinInput, bookingMaxInput,
   slotProblem, fmtDateLong, fmtTime12,
 } from "@/lib/datetime";
 
@@ -17,7 +17,9 @@ const DURATIONS = [
   { label: "60 min", min: 60 },
 ];
 
-const DOMAINS = ["System Design", "DSA", "Frontend", "Backend", "ML", "Behavioral", "Mobile", "Product"];
+// Fallback focus areas — used only when the professional's profile carries no
+// onboarded domains (e.g. an account created before domains were persisted).
+const FALLBACK_DOMAINS = ["System Design", "DSA", "Frontend", "Backend", "ML", "Behavioral", "Mobile", "Product"];
 
 const initialsOf = (n) => {
   if (!n) return "??";
@@ -55,8 +57,19 @@ export const BookingFlow = () => {
     return () => { cancelled = true; };
   }, [proId]);
 
+  // Rate always comes from the professional's own profile (what they entered
+  // at onboarding) — never a hardcoded figure.
   const rateRupees = professional?.hourlyRatePaise ? Math.round(professional.hourlyRatePaise / 100) : 0;
   const price = Math.ceil((durationMin / 60) * rateRupees);
+
+  // Focus areas are exactly what the professional selected at onboarding.
+  // Falls back to their primary domain (older accounts / stale API), then to
+  // the generic list so the form never renders without options.
+  const focusAreas = professional?.domains?.length
+    ? professional.domains
+    : professional?.domain
+      ? [professional.domain]
+      : FALLBACK_DOMAINS;
 
   const submit = async () => {
     setError(null);
@@ -67,13 +80,28 @@ export const BookingFlow = () => {
       if (!slots[i]) continue;
       const problem = slotProblem(slots[i]);
       if (problem) {
-        setError(`Time ${i + 1} ${problem}. Pick a time within the next ${BOOKING_WINDOW_DAYS} days.`);
+        setError(`Time ${i + 1} ${problem}. Pick a time at least 1 hour from now, within the next ${BOOKING_WINDOW_DAYS} days.`);
         return;
       }
     }
-    const proposedSlots = [...new Set(
-      slots.filter(Boolean).map((s) => new Date(s).toISOString())
-    )];
+    // Times must all be different, and at least 5 minutes apart — reject
+    // explicitly instead of silently collapsing duplicates.
+    const filled = slots
+      .map((s, i) => ({ input: i + 1, ms: s ? new Date(s).getTime() : null }))
+      .filter((s) => s.ms != null)
+      .sort((a, b) => a.ms - b.ms);
+    for (let i = 1; i < filled.length; i++) {
+      const gap = filled[i].ms - filled[i - 1].ms;
+      if (gap === 0) {
+        setError(`Times ${filled[i - 1].input} and ${filled[i].input} are the same — each proposed time must be different.`);
+        return;
+      }
+      if (gap < SLOT_MIN_GAP_MS) {
+        setError(`Times ${filled[i - 1].input} and ${filled[i].input} are too close — proposed times must be at least 5 minutes apart.`);
+        return;
+      }
+    }
+    const proposedSlots = slots.filter(Boolean).map((s) => new Date(s).toISOString());
     if (proposedSlots.length === 0) { setError("Propose at least one time that works for you."); return; }
     setSubmitting(true);
     try {
@@ -146,7 +174,7 @@ export const BookingFlow = () => {
             <div>
               <p className="eyebrow text-ink-3 mb-3">Focus area <span className="text-danger">*</span></p>
               <div className="flex flex-wrap gap-2">
-                {DOMAINS.map((d) => (
+                {focusAreas.map((d) => (
                   <button
                     key={d}
                     onClick={() => { setDomain(d); if (error) setError(null); }}
@@ -197,7 +225,8 @@ export const BookingFlow = () => {
             <div>
               <p className="eyebrow text-ink-3 mb-1">Propose times <span className="text-danger">*</span></p>
               <p className="text-[12.5px] text-ink-4 mb-3">
-                Offer up to 3 times within the next {BOOKING_WINDOW_DAYS} days. The pro confirms one.
+                Offer up to 3 different times within the next {BOOKING_WINDOW_DAYS} days — each at
+                least 1 hour from now and 5 minutes apart. The pro confirms one.
               </p>
               <div className="space-y-3">
                 {slots.map((val, i) => {
@@ -218,7 +247,7 @@ export const BookingFlow = () => {
                       />
                       {val && (
                         problem ? (
-                          <p className="mt-1.5 text-[12px] text-danger">This time {problem} — pick a time within the next {BOOKING_WINDOW_DAYS} days.</p>
+                          <p className="mt-1.5 text-[12px] text-danger">This time {problem} — pick a time at least 1 hour from now, within the next {BOOKING_WINDOW_DAYS} days.</p>
                         ) : (
                           <div className="mt-1.5 flex flex-wrap gap-x-6 gap-y-1 px-1">
                             <span className="text-[12px] text-ink-3"><span className="eyebrow text-ink-4 mr-1.5">Date</span>{fmtDateLong(val)}</span>

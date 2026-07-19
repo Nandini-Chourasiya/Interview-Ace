@@ -392,7 +392,6 @@ export const ProfessionalDashboard = () => {
                 <p className="text-[12.5px] text-ink-3">{available ? "You'll appear in search and accept new requests" : "Hidden from search until you toggle back on"}</p>
               </div>
             </div>
-            <Link to="/schedule" className="eyebrow shrink-0 text-ink-3 hover:text-ink">Edit weekly schedule →</Link>
           </div>
         </section>
 

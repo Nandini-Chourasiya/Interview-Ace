@@ -81,6 +81,10 @@ public class AuthService {
             proProfiles.save(pp);
         }
 
+        // Verification email goes out at account creation so the user can
+        // verify before their next login (login requires a verified email).
+        sendVerificationEmail(user);
+
         return issueTokens(user);
     }
 
@@ -89,6 +93,16 @@ public class AuthService {
             .orElseThrow(() -> ApiException.unauthorized("Invalid email or password"));
         if (!encoder.matches(req.password(), user.getPasswordHash())) {
             throw ApiException.unauthorized("Invalid email or password");
+        }
+        // Email must be verified before signing in (admins exempt). A fresh
+        // link is auto-sent (throttled) so the user is never stuck without one.
+        if (!user.isEmailVerified() && user.getRole() != Role.ADMIN) {
+            if (noRecentVerificationToken(user.getId())) {
+                sendVerificationEmail(user);
+            }
+            throw ApiException.forbidden(
+                "Please verify your email before signing in — we've sent a verification link to "
+                + user.getEmail() + ". Check your inbox (and spam folder).");
         }
         // Revoke previous refresh tokens (simple session policy: one device at a time).
         refreshTokens.revokeAllForUser(user.getId());
@@ -109,6 +123,13 @@ public class AuthService {
         User user;
         if (existing.isPresent()) {
             user = existing.get();
+            // Google has verified ownership of this mailbox — an account that
+            // signed up with email/password but never clicked the link is
+            // verified by this sign-in.
+            if (!user.isEmailVerified() && payload.emailVerified()) {
+                user.setEmailVerified(true);
+                users.save(user);
+            }
         } else {
             if (req.role() == null || req.role() == Role.ADMIN) {
                 throw ApiException.badRequest("First-time Google sign-in requires a role (DEVELOPER or PROFESSIONAL)");
@@ -201,6 +222,11 @@ public class AuthService {
     public void sendVerification(Long userId) {
         User user = users.findById(userId).orElseThrow(() -> ApiException.notFound("User"));
         if (user.isEmailVerified()) return;
+        sendVerificationEmail(user);
+    }
+
+    /** Creates a 24-hour verification token and emails the link. */
+    private void sendVerificationEmail(User user) {
         String token = randomToken();
         authTokens.save(new com.interviewace.auth.domain.AuthToken(
             user.getId(), token,
@@ -209,6 +235,20 @@ public class AuthService {
         mailer.send(user.getEmail(), "Verify your InterviewAce email",
             "Hi " + user.getName() + ",\n\nConfirm your email (valid 24 hours):\n"
             + frontendUrl + "/verify-email?token=" + token);
+    }
+
+    /**
+     * True when the user has no usable EMAIL_VERIFY token issued in the last
+     * 5 minutes — throttles the auto-resend on repeated blocked logins so a
+     * retry loop can't flood the inbox.
+     */
+    private boolean noRecentVerificationToken(Long userId) {
+        return authTokens.findFirstByUserIdAndPurposeOrderByCreatedAtDesc(
+                userId, com.interviewace.auth.domain.AuthToken.Purpose.EMAIL_VERIFY)
+            .filter(com.interviewace.auth.domain.AuthToken::isUsable)
+            .filter(t -> t.getCreatedAt() != null
+                && t.getCreatedAt().isAfter(Instant.now().minusSeconds(5 * 60)))
+            .isEmpty();
     }
 
     public void verifyEmail(String token) {

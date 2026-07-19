@@ -52,6 +52,7 @@ public class AuthToken {
     public Instant getExpiresAt() { return expiresAt; }
     public Instant getUsedAt() { return usedAt; }
     public void setUsedAt(Instant usedAt) { this.usedAt = usedAt; }
+    public Instant getCreatedAt() { return createdAt; }
 
     public boolean isUsable() {
         return usedAt == null && expiresAt.isAfter(Instant.now());

@@ -20,21 +20,15 @@ public class UserService {
     private final UserRepository users;
     private final DeveloperProfileRepository devProfiles;
     private final ProfessionalProfileRepository proProfiles;
-    private final com.interviewace.skill.SkillService skills;
-    private final com.interviewace.domaincatalog.DomainService domainCatalog;
     private final com.interviewace.verification.service.VerificationService verification;
 
     public UserService(UserRepository users,
                        DeveloperProfileRepository devProfiles,
                        ProfessionalProfileRepository proProfiles,
-                       com.interviewace.skill.SkillService skills,
-                       com.interviewace.domaincatalog.DomainService domainCatalog,
                        com.interviewace.verification.service.VerificationService verification) {
         this.users = users;
         this.devProfiles = devProfiles;
         this.proProfiles = proProfiles;
-        this.skills = skills;
-        this.domainCatalog = domainCatalog;
         this.verification = verification;
     }
 
@@ -155,13 +149,12 @@ public class UserService {
             if (payoutChanged) p.setPayoutVerified(false);
             if (req.skills() != null) p.setSkills(new HashSet<>(req.skills()));
             if (req.languages() != null) p.setLanguages(new HashSet<>(req.languages()));
+            if (req.domains() != null) p.setDomains(new HashSet<>(req.domains()));
             proProfiles.save(p);
         }
         users.save(u);
-        // Persist any new skills/domains into the shared catalogs so future
-        // users see them as suggestions (custom entries become permanent).
-        if (req.skills() != null) skills.addAll(req.skills());
-        if (req.domains() != null) domainCatalog.addAll(req.domains());
+        // Custom skills/domains stay on the user's own profile only — they are
+        // deliberately NOT appended to the shared suggestion catalogs.
         return me(userId);
     }
 

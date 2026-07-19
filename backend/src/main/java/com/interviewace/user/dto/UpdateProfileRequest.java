@@ -35,7 +35,8 @@ public record UpdateProfileRequest(
     Set<@Size(max = 80) String> skills,
     Set<@Size(max = 40) String> languages,
     // All domains the user selected (the single `domain` field above stays the
-    // profile's primary one); custom entries are persisted to the shared catalog.
+    // profile's primary one). For professionals the full set persists as their
+    // bookable focus areas; custom entries never enter the shared catalog.
     Set<@Size(max = 40) String> domains,
     // ── Developer personal fields (exact ranges enforced in UserService) ──
     @Past(message = "Date of birth can't be in the future") LocalDate dateOfBirth,

@@ -117,6 +117,12 @@ public class ProfessionalProfile extends BaseEntity {
     @Column(name = "language", length = 40)
     private Set<String> languages = new HashSet<>();
 
+    // All focus areas picked at onboarding; `domain` above stays the primary one.
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "professional_domain", joinColumns = @JoinColumn(name = "user_id"))
+    @Column(name = "domain", length = 40)
+    private Set<String> domains = new HashSet<>();
+
     public Long getUserId() { return userId; }
     public void setUserId(Long userId) { this.userId = userId; }
     public String getHeadline() { return headline; }
@@ -175,4 +181,6 @@ public class ProfessionalProfile extends BaseEntity {
     public void setSkills(Set<String> skills) { this.skills = skills; }
     public Set<String> getLanguages() { return languages; }
     public void setLanguages(Set<String> languages) { this.languages = languages; }
+    public Set<String> getDomains() { return domains; }
+    public void setDomains(Set<String> domains) { this.domains = domains; }
 }

@@ -97,6 +97,14 @@ public class BookingService {
             dev.getName() + " requested a " + req.getDurationMin() + "-min " + req.getDomain() + " session.",
             "/requests/" + req.getId()
         );
+        String proposedTimes = slots.stream()
+            .map(BookingService::formatSlot).collect(Collectors.joining("\n  - "));
+        mailer.send(pro.getEmail(),
+            "New session request from " + dev.getName(),
+            "Hi " + pro.getName() + ",\n\n"
+            + dev.getName() + " requested a " + req.getDurationMin() + "-min "
+            + req.getDomain() + " session.\n\nProposed times:\n  - " + proposedTimes
+            + "\n\nAccept or decline from your Requests page on InterviewAce.");
         return toSummary(req);
     }
 
@@ -153,11 +161,20 @@ public class BookingService {
             "Scheduled for " + when + ". Mode: " + s.getMode() + ".",
             "/sessions/" + s.getId()
         );
-        users.findById(req.getDeveloperId()).ifPresent(d -> mailer.send(d.getEmail(),
-            "Your session with " + pro.getName() + " is confirmed",
-            "Hi " + d.getName() + ". " + pro.getName() + " accepted your booking. "
-            + "It's scheduled for " + when + " (" + req.getDurationMin() + " min). "
-            + "You can join from My Sessions when it starts."));
+        users.findById(req.getDeveloperId()).ifPresent(d -> {
+            mailer.send(d.getEmail(),
+                "Your session with " + pro.getName() + " is confirmed",
+                "Hi " + d.getName() + ". " + pro.getName() + " accepted your booking. "
+                + "It's scheduled for " + when + " (" + req.getDurationMin() + " min). "
+                + "You can join from My Sessions when it starts.");
+            // The professional gets a confirmation of the scheduled session too.
+            mailer.send(pro.getEmail(),
+                "Session scheduled with " + d.getName(),
+                "Hi " + pro.getName() + ". Your " + req.getDurationMin() + "-min "
+                + req.getDomain() + " session with " + d.getName()
+                + " is scheduled for " + when + ". "
+                + "You can join from My Sessions when it starts.");
+        });
         return toSummary(req);
     }
 
@@ -228,33 +245,48 @@ public class BookingService {
 
     /* ─────────────── helpers ─────────────── */
 
-    /** Bookings may only be proposed inside the next 30 days. */
-    private static final java.time.Duration BOOKING_WINDOW = java.time.Duration.ofDays(30);
+    /** Bookings may only be proposed inside the next 7 days. */
+    private static final java.time.Duration BOOKING_WINDOW = java.time.Duration.ofDays(7);
+    /** …and at least this far in the future, so pros have time to respond. */
+    private static final java.time.Duration BOOKING_MIN_LEAD = java.time.Duration.ofHours(1);
+    /** Two proposed times must be at least this far apart (no duplicates either). */
+    private static final java.time.Duration SLOT_MIN_GAP = java.time.Duration.ofMinutes(5);
 
     /**
-     * A request must carry 1–3 proposed times, each in the future and within
-     * the 30-day booking window. Rejecting here (not just in the UI) keeps
-     * garbage timestamps — e.g. a mistyped year like 45766 — out of the
-     * database entirely, deduplicates, and returns them in chronological order.
+     * A request must carry 1–3 proposed times, each at least 1 hour in the
+     * future, within the 7-day booking window, all distinct and at least
+     * 5 minutes apart. Rejecting here (not just in the UI) keeps garbage
+     * timestamps — e.g. a mistyped year like 45766 — out of the database
+     * entirely, and returns them in chronological order.
      */
     private List<Instant> validateProposedSlots(List<Instant> raw) {
-        List<Instant> slots = raw == null
+        List<Instant> nonNull = raw == null
             ? List.<Instant>of()
-            : raw.stream().filter(java.util.Objects::nonNull).distinct().sorted().toList();
-        if (slots.isEmpty()) {
+            : raw.stream().filter(java.util.Objects::nonNull).sorted().toList();
+        if (nonNull.isEmpty()) {
             throw ApiException.badRequest("Propose at least one time slot");
         }
-        if (slots.size() > 3) {
+        if (nonNull.size() > 3) {
             throw ApiException.badRequest("You can propose at most 3 time slots");
         }
+        List<Instant> slots = nonNull.stream().distinct().toList();
+        if (slots.size() != nonNull.size()) {
+            throw ApiException.badRequest("Each proposed time must be different");
+        }
         Instant now = Instant.now();
+        Instant earliest = now.plus(BOOKING_MIN_LEAD);
         Instant latest = now.plus(BOOKING_WINDOW);
         for (Instant s : slots) {
-            if (!s.isAfter(now)) {
-                throw ApiException.badRequest("Proposed times must be in the future");
+            if (s.isBefore(earliest)) {
+                throw ApiException.badRequest("Proposed times must be at least 1 hour from now");
             }
             if (s.isAfter(latest)) {
-                throw ApiException.badRequest("Proposed times must be within the next 30 days");
+                throw ApiException.badRequest("Proposed times must be within the next 7 days");
+            }
+        }
+        for (int i = 1; i < slots.size(); i++) {
+            if (java.time.Duration.between(slots.get(i - 1), slots.get(i)).compareTo(SLOT_MIN_GAP) < 0) {
+                throw ApiException.badRequest("Proposed times must be at least 5 minutes apart");
             }
         }
         return slots;

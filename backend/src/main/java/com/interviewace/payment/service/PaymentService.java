@@ -174,6 +174,7 @@ public class PaymentService {
                 + "You can view your billing history any time from Settings → Billing.\n\n"
                 + "— InterviewAce"
         ));
+        sendPayeePaymentEmail(saved);
         return PaymentDto.from(saved);
     }
 
@@ -193,9 +194,26 @@ public class PaymentService {
                     log.info("Ignoring capture webhook for payment {} already in {} state", p.getId(), p.getStatus());
                     return;
                 }
+                // Emails go out only on the actual transition into SUCCESS —
+                // if client-side verify already ran (or the webhook retries),
+                // both parties were already notified.
+                boolean firstCapture = p.getStatus() != PaymentStatus.SUCCESS;
                 p.setStatus(PaymentStatus.SUCCESS);
                 p.setRazorpayPaymentId(paymentId);
                 payments.save(p);
+                if (firstCapture) {
+                    Payment captured = p;
+                    users.findById(captured.getPayerId()).ifPresent(payer -> mailer.send(
+                        payer.getEmail(),
+                        "Payment confirmation — InterviewAce",
+                        "Hi " + payer.getName() + ",\n\n"
+                            + "We received your payment of ₹" + (captured.getAmountPaise() / 100)
+                            + " for session #" + captured.getSessionId() + ".\n"
+                            + "Payment reference: " + captured.getRazorpayPaymentId() + "\n\n"
+                            + "— InterviewAce"
+                    ));
+                    sendPayeePaymentEmail(captured);
+                }
                 // A late capture (session already over when the money arrived)
                 // must not orphan the funds — reconcile now.
                 reconcileLateCapture(p);
@@ -237,6 +255,19 @@ public class PaymentService {
             }
             default -> { /* session still upcoming/in progress — normal flow applies */ }
         }
+    }
+
+    /** Emails the professional that a developer's payment for their session landed. */
+    private void sendPayeePaymentEmail(Payment p) {
+        users.findById(p.getPayeeId()).ifPresent(payee -> mailer.send(
+            payee.getEmail(),
+            "Payment received for session #" + p.getSessionId(),
+            "Hi " + payee.getName() + ",\n\n"
+                + "₹" + (p.getAmountPaise() / 100) + " was paid for your session #"
+                + p.getSessionId() + ". The session is now fully confirmed.\n"
+                + "Earnings are settled after the session completes — track them on your Earnings page.\n\n"
+                + "— InterviewAce"
+        ));
     }
 
     @Transactional(readOnly = true)

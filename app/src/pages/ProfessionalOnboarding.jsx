@@ -213,7 +213,7 @@ const Step3 = ({ data, update }) => {
       />
       <SkillsSelect
         label="Domains you'll interview in"
-        sublabel="Pick 2–4 domains. Don't see yours? Add it below — it becomes a suggestion for everyone."
+        sublabel="Pick 2–4 domains. Don't see yours? Add it below — it stays on your profile only."
         placeholder="Type a domain not listed above and press Enter…"
         value={data.domains || []}
         onChange={(v) => update({ domains: v })}
@@ -471,8 +471,8 @@ export const ProfessionalOnboarding = () => {
       portfolioUrl: data.site || undefined,
       skills: skillsArr.length ? skillsArr : undefined,
       languages: langsArr.length ? langsArr : undefined,
-      // Every selected domain — custom ones are persisted into the shared
-      // catalog so they show up as suggestions for future users.
+      // Every selected domain — persisted on the professional's own profile as
+      // their bookable focus areas (custom ones never enter the shared catalog).
       domains: Array.isArray(data.domains) && data.domains.length ? data.domains : undefined,
       // Payout destination (step 8) — persisted for admin-verified manual settlements.
       accountHolderName: data.payoutName || undefined,
@@ -502,8 +502,6 @@ export const ProfessionalOnboarding = () => {
       }
       await api.post("/api/verification/submit");
     } catch { /* resubmit available from the dashboard */ }
-    // Trigger verification email on first onboarding completion
-    try { await api.post("/api/auth/send-verification"); } catch {}
 
     // Refresh the cached profile so route guards see onboarding as complete.
     try { await refreshMe(); } catch {}

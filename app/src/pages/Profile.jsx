@@ -19,9 +19,7 @@ const initialsOf = (n) => {
 const COLORS = ["#d6f33d", "#178a5a", "#b8a3ff", "#ffb59a", "#e9f97a", "#ff8676", "#15163b"];
 const colorFor = (id) => COLORS[(Number(id) || 0) % COLORS.length];
 
-const TABS = ["About", "Skills", "Reviews", "Availability"];
-
-const DAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const TABS = ["About", "Skills", "Reviews"];
 
 const copyProfileLink = async (id) => {
   try {
@@ -82,7 +80,6 @@ export const Profile = () => {
   const isMe = !userId || userId === "me";
   const [otherUser, setOtherUser] = useState(null);
   const [reviews, setReviews] = useState([]);
-  const [availability, setAvailability] = useState([]); // [{day,hour,status}]
   const [stats, setStats] = useState(null); // real session counters for self
 
   useEffect(() => {
@@ -114,16 +111,6 @@ export const Profile = () => {
       .catch(() => {});
     return () => { cancelled = true; };
   }, [isMe, userId, authUser?.id]);
-
-  // Fetch real availability (self only — own weekly grid)
-  useEffect(() => {
-    if (!isMe) return;
-    let cancelled = false;
-    api.get("/api/me/availability")
-      .then((res) => { if (!cancelled) setAvailability(res.slots || []); })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, [isMe]);
 
   let p;
   if (isMe) {
@@ -372,59 +359,6 @@ export const Profile = () => {
                 );
               })()}
 
-              {tab === 3 && (() => {
-                // Group real availability slots by day
-                const byDay = DAY_LABELS.map((_, di) =>
-                  availability
-                    .filter((s) => s.day === di && s.status === "AVAILABLE")
-                    .map((s) => String(s.hour).padStart(2, "0") + ":00")
-                    .sort()
-                );
-                const hasAny = byDay.some((d) => d.length > 0);
-
-                if (!isMe) {
-                  return (
-                    <div className="rounded-2xl border border-dashed border-line p-10 text-center">
-                      <p className="text-[14px] text-ink-2">Send a request to see this professional's open slots.</p>
-                      <p className="mt-1 eyebrow text-ink-4">Availability is confirmed at booking time.</p>
-                    </div>
-                  );
-                }
-
-                return (
-                  <div>
-                    <div className="mb-5 flex items-center justify-between">
-                      <p className="eyebrow text-ink-3">Your weekly availability</p>
-                      <Link to="/schedule" className="eyebrow text-ink-3 hover:text-ink transition-colors">Edit schedule →</Link>
-                    </div>
-                    {!hasAny ? (
-                      <div className="rounded-2xl border border-dashed border-line p-10 text-center">
-                        <p className="text-[14px] text-ink-2">No open hours set yet.</p>
-                        <Link to="/schedule"><Button size="sm" className="mt-3">Set your schedule</Button></Link>
-                      </div>
-                    ) : (
-                      <div className="overflow-x-auto"><div className="grid min-w-[640px] grid-cols-7 gap-2 text-center">
-                        {DAY_LABELS.map((d, di) => (
-                          <div key={d} className="rounded-xl border border-line bg-bg-elevated p-3">
-                            <p className="eyebrow text-ink-3">{d}</p>
-                            <div className="mt-3 space-y-1.5">
-                              {byDay[di].length === 0 ? (
-                                <p className="eyebrow text-ink-4 py-1">—</p>
-                              ) : (
-                                byDay[di].map((t) => (
-                                  <span key={t} className="block w-full pill px-2 py-1 text-[11px] font-mono bg-brand-emerald/20 text-brand-emerald">
-                                    {t}
-                                  </span>
-                                ))
-                              )}
-                            </div>
-                          </div>
-                        ))}
-                      </div></div>
-                    )}
-                  </div>
-                );
-              })()}
             </div>
 
             {/* Right side booking card */}

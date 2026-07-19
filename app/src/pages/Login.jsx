@@ -22,12 +22,17 @@ export const Login = () => {
   const nav = useNavigate();
   const location = useLocation();
   const from = location.state?.from?.pathname || null;
-  const { login, loginGoogle } = useAuth();
+  const { login, verifyLoginOtp, loginGoogle } = useAuth();
   const [role, setRole] = useState("developer");
   const [form, setForm] = useState({ email: "", password: "" });
   const [errors, setErrors] = useState({});
   const [serverError, setServerError] = useState(null);
   const [loading, setLoading] = useState(false);
+  // OTP step: after a correct password, the backend emails a 6-digit code and
+  // returns { otpRequired, challengeId, email } — collect the code here.
+  const [otpChallenge, setOtpChallenge] = useState(null);
+  const [otpCode, setOtpCode] = useState("");
+  const [resent, setResent] = useState(false);
 
   // The Google button has a fixed pixel width; measure its container and cap at
   // 360 so it never overflows a narrow phone. Desktop keeps 360 (the container
@@ -50,6 +55,13 @@ export const Login = () => {
     if (serverError) setServerError(null);
   };
 
+  const finishLogin = (user) => {
+    persistRole(user.role.toLowerCase());
+    const home = user.role === "ADMIN" ? "/admin"
+      : user.role === "PROFESSIONAL" ? "/dashboard/professional" : "/dashboard/developer";
+    nav(user.role === "ADMIN" ? home : (from || home), { replace: true });
+  };
+
   const submit = async (e) => {
     e.preventDefault();
     const errs = validate(form);
@@ -57,16 +69,48 @@ export const Login = () => {
     setLoading(true);
     setServerError(null);
     try {
-      const user = await login(form.email, form.password);
-      persistRole(user.role.toLowerCase());
-      const home = user.role === "ADMIN" ? "/admin"
-        : user.role === "PROFESSIONAL" ? "/dashboard/professional" : "/dashboard/developer";
-      nav(user.role === "ADMIN" ? home : (from || home), { replace: true });
+      const res = await login(form.email, form.password);
+      if (res?.otpRequired) {
+        // Password OK — now the emailed 6-digit code.
+        setOtpChallenge(res);
+        setOtpCode("");
+        setResent(false);
+        return;
+      }
+      finishLogin(res);
     } catch (err) {
       const msg = err instanceof ApiError
         ? (err.status === 429 ? "Too many attempts — wait a minute and try again." : err.message)
         : "Something went wrong";
       setServerError(msg);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const submitOtp = async (e) => {
+    e.preventDefault();
+    if (!/^\d{6}$/.test(otpCode.trim())) { setServerError("Enter the 6-digit code from your email."); return; }
+    setLoading(true);
+    setServerError(null);
+    try {
+      const user = await verifyLoginOtp(otpChallenge.challengeId, otpCode.trim());
+      finishLogin(user);
+    } catch (err) {
+      setServerError(err instanceof ApiError ? err.message : "Something went wrong");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const resendOtp = async () => {
+    setLoading(true);
+    setServerError(null);
+    try {
+      const res = await login(form.email, form.password);
+      if (res?.otpRequired) { setOtpChallenge(res); setOtpCode(""); setResent(true); }
+    } catch (err) {
+      setServerError(err instanceof ApiError ? err.message : "Couldn't resend the code — try again.");
     } finally {
       setLoading(false);
     }
@@ -98,6 +142,50 @@ export const Login = () => {
       subline="Drop in for one mock, leave with a report. The loop you don't get anywhere else."
       brandColor="var(--color-brand-lime)"
     >
+      {otpChallenge ? (
+        <>
+          <div className="mb-8">
+            <h2 className="display text-[32px] leading-[1.05]">Check your email</h2>
+            <p className="mt-2 text-[14px] text-ink-3">
+              We sent a 6-digit sign-in code to <span className="text-ink font-medium">{otpChallenge.email}</span>.
+              It expires in 10 minutes.
+            </p>
+          </div>
+          <form onSubmit={submitOtp} className="flex flex-col gap-4" noValidate aria-label="Sign-in code form">
+            <Input
+              label="6-digit code"
+              name="otp"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              placeholder="123456"
+              autoFocus
+              value={otpCode}
+              onChange={(e) => { setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6)); if (serverError) setServerError(null); }}
+            />
+            {resent && (
+              <p className="text-[13px] text-brand-emerald">✓ New code sent — check your inbox (and spam folder).</p>
+            )}
+            {serverError && (
+              <div role="alert" aria-live="assertive" className="rounded-xl border border-danger/40 bg-danger/8 px-4 py-3 text-[13px] text-danger">
+                {serverError}
+              </div>
+            )}
+            <Button type="submit" size="lg" disabled={loading || otpCode.length !== 6} className="mt-2 w-full">
+              {loading ? "Verifying…" : "Verify & sign in"}
+            </Button>
+            <div className="flex items-center justify-between">
+              <button type="button" onClick={() => { setOtpChallenge(null); setOtpCode(""); setServerError(null); }} className="eyebrow text-ink-3 hover:text-ink">
+                ← Back
+              </button>
+              <button type="button" onClick={resendOtp} disabled={loading} className="eyebrow text-ink-3 hover:text-ink disabled:opacity-40">
+                Resend code
+              </button>
+            </div>
+          </form>
+        </>
+      ) : (
+      <>
       <div className="mb-8">
         <h2 className="display text-[32px] leading-[1.05]">Sign in to InterviewAce</h2>
         <p className="mt-2 text-[14px] text-ink-3">Use your account email or continue with Google.</p>
@@ -203,6 +291,8 @@ export const Login = () => {
         New to InterviewAce?{" "}
         <Link to="/signup" className="text-ink hover:underline underline-offset-4">Create an account</Link>
       </p>
+      </>
+      )}
     </AuthLayout>
   );
 };

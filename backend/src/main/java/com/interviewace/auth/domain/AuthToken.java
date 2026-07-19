@@ -10,7 +10,7 @@ import java.time.Instant;
 @Table(name = "auth_token")
 public class AuthToken {
 
-    public enum Purpose { PASSWORD_RESET, EMAIL_VERIFY }
+    public enum Purpose { PASSWORD_RESET, EMAIL_VERIFY, LOGIN_OTP }
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

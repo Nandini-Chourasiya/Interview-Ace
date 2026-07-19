@@ -41,8 +41,24 @@ export function AuthProvider({ children }) {
     return () => window.removeEventListener("auth:expired", onExpired);
   }, []);
 
+  /**
+   * Password step of sign-in. Regular accounts get an OTP challenge back
+   * ({ otpRequired, challengeId, email }) — finish with verifyLoginOtp().
+   * Admins (and a stale backend that predates OTP) return tokens directly,
+   * in which case the signed-in user object is returned.
+   */
   const login = useCallback(async (email, password) => {
     const res = await api.post("/api/auth/login", { email, password });
+    if (res?.otpRequired) return res; // caller shows the code-entry step
+    const auth = res?.auth || res;    // new shape nests tokens; old backend returns them flat
+    tokenStore.set(auth);
+    setUser(auth.user);
+    return auth.user;
+  }, []);
+
+  /** Exchanges the sign-in challenge + emailed 6-digit code for a session. */
+  const verifyLoginOtp = useCallback(async (challengeId, code) => {
+    const res = await api.post("/api/auth/login/otp", { challengeId, code });
     tokenStore.set(res);
     setUser(res.user);
     return res.user;
@@ -83,7 +99,7 @@ export function AuthProvider({ children }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, ready, login, signup, loginGoogle, logout, refreshMe }}>
+    <AuthContext.Provider value={{ user, ready, login, verifyLoginOtp, signup, loginGoogle, logout, refreshMe }}>
       {children}
     </AuthContext.Provider>
   );

@@ -29,17 +29,20 @@ public class ReviewService {
     private final UserRepository users;
     private final ProfessionalProfileRepository proProfiles;
     private final NotificationService notifications;
+    private final com.interviewace.common.mail.Mailer mailer;
 
     public ReviewService(ReviewRepository reviews,
                          MockSessionRepository sessions,
                          UserRepository users,
                          ProfessionalProfileRepository proProfiles,
-                         NotificationService notifications) {
+                         NotificationService notifications,
+                         com.interviewace.common.mail.Mailer mailer) {
         this.reviews = reviews;
         this.sessions = sessions;
         this.users = users;
         this.proProfiles = proProfiles;
         this.notifications = notifications;
+        this.mailer = mailer;
     }
 
     public ReviewDto create(Long raterId, Long sessionId, CreateReviewDto dto) {
@@ -48,19 +51,23 @@ public class ReviewService {
         if (s.getStatus() != SessionStatus.COMPLETED) {
             throw ApiException.badRequest("Can only review completed sessions");
         }
-        // Determine ratee: dev rates pro, or pro rates dev
+        // Determine ratee: dev rates pro, or pro rates dev — each participant
+        // may leave exactly one review per session.
         Long rateeId;
+        boolean proIsRatee;
         if (s.getDeveloper() != null && s.getDeveloper().getId().equals(raterId)) {
             if (s.getProfessional() == null) throw ApiException.badRequest("Session has no professional");
             rateeId = s.getProfessional().getId();
+            proIsRatee = true;
         } else if (s.getProfessional() != null && s.getProfessional().getId().equals(raterId)) {
             rateeId = s.getDeveloper().getId();
+            proIsRatee = false;
         } else {
             throw ApiException.forbidden("Not a participant");
         }
 
-        if (reviews.findBySessionId(sessionId).isPresent()) {
-            throw ApiException.conflict("Already reviewed");
+        if (reviews.findBySessionIdAndRaterId(sessionId, raterId).isPresent()) {
+            throw ApiException.conflict("You already reviewed this session");
         }
 
         Review r = new Review();
@@ -71,17 +78,58 @@ public class ReviewService {
         r.setBody(dto.body());
         r = reviews.saveAndFlush(r); // flush so the aggregate UPDATE below sees this review
 
-        recomputeProfessionalRating(rateeId);
+        // Only reviews OF the professional feed their public rating average —
+        // a professional rating a developer must not touch any aggregate.
+        if (proIsRatee) {
+            recomputeProfessionalRating(rateeId);
+        }
 
         User rater = users.findById(raterId).orElse(null);
+        String raterName = rater == null ? "Someone" : rater.getName();
         notifications.notify(
             rateeId,
             NotificationType.REVIEW_RECEIVED,
-            (rater == null ? "Someone" : rater.getName()) + " left you a review",
-            dto.rating() + "-star review for session #" + sessionId,
-            "/profile/me"
+            raterName + (proIsRatee ? " left you a review" : " left you feedback"),
+            dto.rating() + "-star " + (proIsRatee ? "review" : "feedback") + " for session #" + sessionId,
+            proIsRatee ? "/profile/me" : "/sessions"
         );
+
+        // The professional's suggestions must reach the developer — email them
+        // alongside the in-app notification (visible on My Sessions).
+        if (!proIsRatee) {
+            users.findById(rateeId).ifPresent(dev -> mailer.send(
+                dev.getEmail(),
+                "Session feedback from " + raterName,
+                "Hi " + dev.getName() + ",\n\n"
+                    + raterName + " rated your session #" + sessionId + ": "
+                    + dto.rating() + "/5.\n"
+                    + (dto.body() == null || dto.body().isBlank()
+                        ? ""
+                        : "\nSuggestions for you:\n" + dto.body().trim() + "\n")
+                    + "\nYou can also see this feedback on your My Sessions page.\n\n"
+                    + "— InterviewAce"
+            ));
+        }
         return toDto(r);
+    }
+
+    /**
+     * Both reviews (0–2) for a session, visible only to its participants — how
+     * the developer reads the professional's suggestions, and how the UI knows
+     * who has already reviewed.
+     */
+    @Transactional(readOnly = true)
+    public java.util.List<ReviewDto> listForSession(Long userId, Long sessionId) {
+        MockSession s = sessions.findById(sessionId)
+            .orElseThrow(() -> ApiException.notFound("Session"));
+        boolean participant =
+            (s.getDeveloper() != null && s.getDeveloper().getId().equals(userId))
+            || (s.getProfessional() != null && s.getProfessional().getId().equals(userId));
+        if (!participant) {
+            throw ApiException.forbidden("Not a participant");
+        }
+        return reviews.findBySessionIdOrderByCreatedAtAsc(sessionId)
+            .stream().map(this::toDto).toList();
     }
 
     @Transactional(readOnly = true)

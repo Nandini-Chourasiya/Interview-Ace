@@ -139,6 +139,13 @@ class AdminApprovalFlowTest {
                 + "\"proposedSlots\":[\"" + slot + "\"]}", bearer(devToken)),
             String.class);
         assertEquals(HttpStatus.OK, book.getStatusCode(), "booking an approved pro must work");
+
+        // A developer may hold only one active request per professional, so
+        // cancel this one — otherwise the later slot-validation test (which
+        // re-books the same pro) would be blocked with 409.
+        String bookedId = book.getBody().replaceAll(".*\"id\"\\s*:\\s*(\\d+).*", "$1");
+        rest.exchange("/api/sessions/requests/" + bookedId, HttpMethod.DELETE,
+            new HttpEntity<>(bearer(devToken)), String.class);
     }
 
     /**

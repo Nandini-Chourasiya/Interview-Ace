@@ -80,6 +80,25 @@ public class BookingService {
 
         List<Instant> slots = validateProposedSlots(dto.proposedSlots());
 
+        // One active request per professional: a developer can't stack multiple
+        // pending requests on the same pro. A prior pending request only stops a
+        // new one while it's still actionable — once all its proposed times have
+        // passed it's auto-expired here, so re-booking is allowed after the times
+        // lapse (just as it is after a reject or cancel).
+        Instant now = Instant.now();
+        for (SessionRequest existing : requests.findByDeveloperIdAndProfessionalIdAndStatus(
+                developerId, pro.getId(), RequestStatus.PENDING)) {
+            boolean stillActionable = parseSlots(existing.getProposedSlots()).stream().anyMatch(s -> s.isAfter(now));
+            if (stillActionable) {
+                throw ApiException.conflict(
+                    "You already have a pending request with " + pro.getName()
+                    + ". Wait for them to respond, or cancel it, before sending another.");
+            }
+            existing.setStatus(RequestStatus.EXPIRED);
+            existing.setDecidedAt(now);
+            requests.save(existing);
+        }
+
         SessionRequest req = new SessionRequest();
         req.setDeveloperId(developerId);
         req.setProfessionalId(pro.getId());

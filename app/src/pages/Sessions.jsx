@@ -131,15 +131,16 @@ export const Sessions = () => {
       };
     }));
 
-    // Reviews for completed professional sessions: who already rated, plus the
-    // professional's feedback for the developer. Best-effort — a stale backend
-    // without the endpoint just leaves the map empty.
-    const completedProIds = sesContent
-      .filter((s) => s.sessionType === "PROFESSIONAL" && (s.status || "").toUpperCase() === "COMPLETED")
+    // Reviews for completed peer-reviewable sessions (professional and
+    // stranger-match): who already rated, plus the feedback each side received.
+    // Best-effort — a stale backend without the endpoint just leaves the map empty.
+    const reviewableIds = sesContent
+      .filter((s) => ["PROFESSIONAL", "STRANGER"].includes(s.sessionType)
+        && (s.status || "").toUpperCase() === "COMPLETED")
       .map((s) => s.id);
-    if (completedProIds.length) {
+    if (reviewableIds.length) {
       const pairs = await Promise.allSettled(
-        completedProIds.map((id) => api.get(`/api/sessions/${id}/review`).then((list) => [id, list]))
+        reviewableIds.map((id) => api.get(`/api/sessions/${id}/review`).then((list) => [id, list]))
       );
       const map = {};
       for (const p of pairs) {
@@ -463,14 +464,15 @@ export const Sessions = () => {
                       <MetaTag className="text-success">+{s.xpEarned} XP</MetaTag>
                     )}
                     {(() => {
-                      if (s.type !== "PROFESSIONAL") return null;
+                      // Professional and stranger-match sessions are peer-reviewable.
+                      if (s.type !== "PROFESSIONAL" && s.type !== "STRANGER") return null;
                       // Server truth + optimistic local set: did *I* already review?
                       const mine = (sessionReviews[s.rawId] || []).some((r) => r.raterId === user?.id) || reviewedIds.has(s.rawId);
                       return mine ? (
                         <MetaTag className="text-success">Reviewed ✓</MetaTag>
                       ) : (
                         <Button size="sm" variant="outline" onClick={() => { setReviewFor(s.rawId); setReviewRating(5); setReviewBody(""); }}>
-                          {role === "professional" ? "Rate & give feedback" : "Rate & review"}
+                          {role === "professional" && s.type === "PROFESSIONAL" ? "Rate & give feedback" : "Rate & review"}
                         </Button>
                       );
                     })()}
@@ -483,14 +485,15 @@ export const Sessions = () => {
                       <MetaTag className="text-warning">Under review</MetaTag>
                     )}
                   </div>
-                  {/* Feedback the other participant left about ME — this is how
-                      the developer reads the professional's suggestions. */}
-                  {s.type === "PROFESSIONAL" && (sessionReviews[s.rawId] || [])
+                  {/* Feedback the other participant left about ME — how the
+                      developer reads the pro's suggestions, and how stranger
+                      peers read each other's. */}
+                  {(s.type === "PROFESSIONAL" || s.type === "STRANGER") && (sessionReviews[s.rawId] || [])
                     .filter((r) => r.rateeId === user?.id)
                     .map((r) => (
                       <div key={r.id} className="w-full rounded-xl border border-line bg-bg-tinted/40 p-4">
                         <p className="eyebrow text-ink-3">
-                          {role === "professional" ? "Review from developer" : `Feedback from ${r.raterName || "your interviewer"}`}
+                          {role === "professional" && s.type === "PROFESSIONAL" ? "Review from developer" : `Feedback from ${r.raterName || "your peer"}`}
                           <span className="ml-2 text-warning">{"★".repeat(r.rating || 0)}</span>
                           <span className="ml-1 text-ink-2">{r.rating}/5</span>
                         </p>

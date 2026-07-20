@@ -51,19 +51,29 @@ public class ReviewService {
         if (s.getStatus() != SessionStatus.COMPLETED) {
             throw ApiException.badRequest("Can only review completed sessions");
         }
-        // Determine ratee: dev rates pro, or pro rates dev — each participant
-        // may leave exactly one review per session.
+        // Determine ratee — each participant may leave exactly one review per
+        // session. Two shapes are reviewable:
+        //   • professional session: developer <-> professional
+        //   • stranger-match session: developer <-> stranger opponent (peers)
+        Long devId = s.getDeveloper() == null ? null : s.getDeveloper().getId();
+        Long proId = s.getProfessional() == null ? null : s.getProfessional().getId();
+        Long oppId = s.getStrangerOpponent() == null ? null : s.getStrangerOpponent().getId();
+
         Long rateeId;
-        boolean proIsRatee;
-        if (s.getDeveloper() != null && s.getDeveloper().getId().equals(raterId)) {
-            if (s.getProfessional() == null) throw ApiException.badRequest("Session has no professional");
-            rateeId = s.getProfessional().getId();
-            proIsRatee = true;
-        } else if (s.getProfessional() != null && s.getProfessional().getId().equals(raterId)) {
-            rateeId = s.getDeveloper().getId();
-            proIsRatee = false;
+        // Only a review OF a professional feeds their public rating average; a
+        // professional rating a developer, and both peers of a stranger match,
+        // never touch any aggregate.
+        boolean proIsRatee = false;
+        if (proId != null) {
+            if (raterId.equals(devId)) { rateeId = proId; proIsRatee = true; }
+            else if (raterId.equals(proId)) { rateeId = devId; }
+            else throw ApiException.forbidden("Not a participant");
+        } else if (oppId != null) {
+            if (raterId.equals(devId)) rateeId = oppId;
+            else if (raterId.equals(oppId)) rateeId = devId;
+            else throw ApiException.forbidden("Not a participant");
         } else {
-            throw ApiException.forbidden("Not a participant");
+            throw ApiException.badRequest("This session type can't be reviewed");
         }
 
         if (reviews.findBySessionIdAndRaterId(sessionId, raterId).isPresent()) {
@@ -94,19 +104,21 @@ public class ReviewService {
             proIsRatee ? "/profile/me" : "/sessions"
         );
 
-        // The professional's suggestions must reach the developer — email them
-        // alongside the in-app notification (visible on My Sessions).
+        // Feedback aimed AT a person (the developer from a pro, or either peer
+        // of a stranger match) is emailed to them alongside the in-app
+        // notification, so they get the suggestions even off-platform. A review
+        // OF a professional stays on their public profile only.
         if (!proIsRatee) {
-            users.findById(rateeId).ifPresent(dev -> mailer.send(
-                dev.getEmail(),
+            users.findById(rateeId).ifPresent(ratee -> mailer.send(
+                ratee.getEmail(),
                 "Session feedback from " + raterName,
-                "Hi " + dev.getName() + ",\n\n"
+                "Hi " + ratee.getName() + ",\n\n"
                     + raterName + " rated your session #" + sessionId + ": "
                     + dto.rating() + "/5.\n"
                     + (dto.body() == null || dto.body().isBlank()
                         ? ""
-                        : "\nSuggestions for you:\n" + dto.body().trim() + "\n")
-                    + "\nYou can also see this feedback on your My Sessions page.\n\n"
+                        : "\nFeedback for you:\n" + dto.body().trim() + "\n")
+                    + "\nYou can also see this on your My Sessions page.\n\n"
                     + "— InterviewAce"
             ));
         }
@@ -124,7 +136,8 @@ public class ReviewService {
             .orElseThrow(() -> ApiException.notFound("Session"));
         boolean participant =
             (s.getDeveloper() != null && s.getDeveloper().getId().equals(userId))
-            || (s.getProfessional() != null && s.getProfessional().getId().equals(userId));
+            || (s.getProfessional() != null && s.getProfessional().getId().equals(userId))
+            || (s.getStrangerOpponent() != null && s.getStrangerOpponent().getId().equals(userId));
         if (!participant) {
             throw ApiException.forbidden("Not a participant");
         }

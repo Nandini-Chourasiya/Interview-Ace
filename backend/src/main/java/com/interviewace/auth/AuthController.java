@@ -26,6 +26,28 @@ public class AuthController {
         return ResponseEntity.ok(auth.signup(req));
     }
 
+    public record RegisterOtpSendRequest(
+        @jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Email String email) {}
+    public record RegisterOtpVerifyRequest(
+        @jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Email String email,
+        @jakarta.validation.constraints.NotBlank
+        @jakarta.validation.constraints.Pattern(regexp = "\\d{6}", message = "Code must be 6 digits")
+        String code) {}
+
+    /** Step 1 of onboarding: email a verification code to a prospective user. */
+    @PostMapping("/register/otp/send")
+    public ResponseEntity<Void> sendRegistrationOtp(@Valid @RequestBody RegisterOtpSendRequest req) {
+        auth.sendRegistrationOtp(req.email());
+        return ResponseEntity.noContent().build();
+    }
+
+    /** Confirm the emailed code before the account is created. */
+    @PostMapping("/register/otp/verify")
+    public ResponseEntity<Void> verifyRegistrationOtp(@Valid @RequestBody RegisterOtpVerifyRequest req) {
+        auth.verifyRegistrationOtp(req.email(), req.code());
+        return ResponseEntity.noContent().build();
+    }
+
     @PostMapping("/login")
     public ResponseEntity<com.interviewace.auth.dto.LoginResult> login(@Valid @RequestBody LoginRequest req) {
         return ResponseEntity.ok(auth.login(req));

@@ -29,10 +29,14 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
     @Query("SELECT COALESCE(SUM(p.amountPaise), 0) FROM Payment p WHERE p.payeeId = :payeeId AND p.status = :status")
     long sumAmountByPayeeAndStatus(@Param("payeeId") Long payeeId, @Param("status") PaymentStatus status);
 
+    // Bounded range only. The previous `(:to IS NULL OR ...)` form fails on
+    // PostgreSQL when :to is null (a bare parameter in `:to IS NULL` has no
+    // type context — "could not determine data type of parameter"); pass an
+    // explicit upper bound instead.
     @Query("""
         SELECT COALESCE(SUM(p.amountPaise), 0) FROM Payment p
         WHERE p.payeeId = :payeeId AND p.status = :status
-          AND p.updatedAt >= :from AND (:to IS NULL OR p.updatedAt < :to)
+          AND p.updatedAt >= :from AND p.updatedAt < :to
         """)
     long sumAmountByPayeeAndStatusBetween(@Param("payeeId") Long payeeId,
                                           @Param("status") PaymentStatus status,

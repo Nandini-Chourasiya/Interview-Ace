@@ -29,6 +29,7 @@ public class AuthService {
     private final ProfessionalProfileRepository proProfiles;
     private final RefreshTokenRepository refreshTokens;
     private final AuthTokenRepository authTokens;
+    private final RegistrationOtpRepository registrationOtps;
     private final com.interviewace.common.mail.Mailer mailer;
     private final PasswordEncoder encoder;
     private final JwtService jwt;
@@ -42,6 +43,7 @@ public class AuthService {
                        ProfessionalProfileRepository proProfiles,
                        RefreshTokenRepository refreshTokens,
                        AuthTokenRepository authTokens,
+                       RegistrationOtpRepository registrationOtps,
                        com.interviewace.common.mail.Mailer mailer,
                        PasswordEncoder encoder,
                        JwtService jwt) {
@@ -50,9 +52,46 @@ public class AuthService {
         this.proProfiles = proProfiles;
         this.refreshTokens = refreshTokens;
         this.authTokens = authTokens;
+        this.registrationOtps = registrationOtps;
         this.mailer = mailer;
         this.encoder = encoder;
         this.jwt = jwt;
+    }
+
+    /* ─────── Registration email verification (pre-signup) ─────── */
+
+    /** How long a verified registration OTP stays usable for the final signup. */
+    private static final long REGISTRATION_VERIFIED_WINDOW_SEC = 24 * 3600;
+
+    /**
+     * Emails a 6-digit code to a prospective user during onboarding step 1.
+     * Rejects addresses that already have an account (they should sign in).
+     */
+    public void sendRegistrationOtp(String rawEmail) {
+        String email = rawEmail.toLowerCase().trim();
+        if (users.existsByEmailIgnoreCase(email)) {
+            throw ApiException.conflict("This email is already registered — please sign in instead.");
+        }
+        // Drop any earlier codes for this email so only the newest is valid.
+        registrationOtps.deleteByEmailIgnoreCase(email);
+        String code = String.format("%06d", random.nextInt(1_000_000));
+        registrationOtps.save(new com.interviewace.auth.domain.RegistrationOtp(
+            email, code, Instant.now().plusSeconds(OTP_TTL_SECONDS)));
+        mailer.send(email, "Your InterviewAce verification code",
+            "Welcome to InterviewAce!\n\nYour email verification code is: " + code
+            + "\n\nEnter it on the sign-up page to continue. It expires in 10 minutes.");
+    }
+
+    /** Marks the email verified when the submitted code matches an unexpired one. */
+    public void verifyRegistrationOtp(String rawEmail, String code) {
+        String email = rawEmail.toLowerCase().trim();
+        var otp = registrationOtps
+            .findFirstByEmailIgnoreCaseAndCodeOrderByCreatedAtDesc(email, code.trim())
+            .filter(com.interviewace.auth.domain.RegistrationOtp::isCodeUsable)
+            .orElseThrow(() -> ApiException.badRequest(
+                "That code is invalid or has expired — request a new one."));
+        otp.setVerified(true);
+        registrationOtps.save(otp);
     }
 
     public AuthResponse signup(SignupRequest req) {
@@ -63,11 +102,23 @@ public class AuthService {
         if (req.role() == Role.ADMIN) {
             throw ApiException.forbidden("Cannot register as ADMIN");
         }
+        // Email ownership must have been proven with the step-1 registration
+        // code. Checked here (not just in the UI) so the API can't be used to
+        // create accounts on addresses the caller doesn't control.
+        var verifiedOtp = registrationOtps
+            .findFirstByEmailIgnoreCaseAndVerifiedTrueOrderByCreatedAtDesc(email)
+            .filter(o -> o.getCreatedAt() != null
+                && o.getCreatedAt().isAfter(Instant.now().minusSeconds(REGISTRATION_VERIFIED_WINDOW_SEC)))
+            .orElseThrow(() -> ApiException.badRequest(
+                "Please verify your email with the code we sent before creating your account."));
+
         User user = new User();
         user.setEmail(email);
         user.setPasswordHash(encoder.encode(req.password()));
         user.setRole(req.role());
         user.setName(req.name().trim());
+        // The code proved this mailbox belongs to the user — created verified.
+        user.setEmailVerified(true);
         users.save(user);
 
         // Bootstrap the role-specific profile so subsequent /me calls work.
@@ -81,9 +132,8 @@ public class AuthService {
             proProfiles.save(pp);
         }
 
-        // Verification email goes out at account creation so the user can
-        // verify before their next login (login requires a verified email).
-        sendVerificationEmail(user);
+        // Consume the verification so the code can't seed another account.
+        registrationOtps.deleteByEmailIgnoreCase(email);
 
         return issueTokens(user);
     }

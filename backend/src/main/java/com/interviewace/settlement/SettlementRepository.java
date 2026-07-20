@@ -30,15 +30,31 @@ public interface SettlementRepository extends JpaRepository<Settlement, Long> {
     long sumNetByProfessionalAndStatusIn(@Param("pro") Long professionalId,
                                          @Param("statuses") Collection<SettlementStatus> statuses);
 
+    // NOTE: split into a bounded and an open-ended variant on purpose. The old
+    // single method used `(:to IS NULL OR s.createdAt < :to)` so a null upper
+    // bound meant "no upper bound" — but a bare parameter used only in
+    // `:to IS NULL` gives PostgreSQL no type context, so it fails at runtime
+    // with "could not determine data type of parameter" (H2 tolerates it, so
+    // tests passed while production 500'd on the earnings/stats endpoint).
     @Query("""
         SELECT COALESCE(SUM(s.netPaise), 0) FROM Settlement s
         WHERE s.professionalId = :pro AND s.status IN :statuses
-          AND s.createdAt >= :from AND (:to IS NULL OR s.createdAt < :to)
+          AND s.createdAt >= :from AND s.createdAt < :to
         """)
     long sumNetByProfessionalAndStatusInBetween(@Param("pro") Long professionalId,
                                                 @Param("statuses") Collection<SettlementStatus> statuses,
                                                 @Param("from") Instant from,
                                                 @Param("to") Instant to);
+
+    /** Open-ended (no upper bound) counterpart — replaces passing a null `to`. */
+    @Query("""
+        SELECT COALESCE(SUM(s.netPaise), 0) FROM Settlement s
+        WHERE s.professionalId = :pro AND s.status IN :statuses
+          AND s.createdAt >= :from
+        """)
+    long sumNetByProfessionalAndStatusInSince(@Param("pro") Long professionalId,
+                                              @Param("statuses") Collection<SettlementStatus> statuses,
+                                              @Param("from") Instant from);
 
     @Query("SELECT COALESCE(SUM(s.grossPaise), 0) FROM Settlement s WHERE s.professionalId = :pro AND s.status IN :statuses")
     long sumGrossByProfessionalAndStatusIn(@Param("pro") Long professionalId,

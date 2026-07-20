@@ -39,6 +39,7 @@ class AuthServiceTest {
             mock(ProfessionalProfileRepository.class),
             mock(RefreshTokenRepository.class),
             mock(AuthTokenRepository.class),
+            mock(RegistrationOtpRepository.class),
             mock(Mailer.class),
             encoder,
             mock(JwtService.class)

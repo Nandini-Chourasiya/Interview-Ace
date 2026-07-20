@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { Wizard } from "@/components/auth/Wizard";
 import { Input, Textarea, Select } from "@/components/ui/Input";
 import { ChipMultiSelect, ChipSingle } from "@/components/ui/ChipSelect";
+import { EmailVerifyField } from "@/components/auth/EmailVerifyField";
 import { FileDropzone } from "@/components/ui/FileDropzone";
 import { useAuth } from "@/lib/auth";
 import { api } from "@/lib/api";
@@ -253,7 +254,7 @@ const Step1 = ({ data, update }) => (
     <Input label="City *" placeholder="Bengaluru" value={data.city || ""} onChange={(e) => update({ city: e.target.value })} />
     {!data.authed && (
       <>
-        <Input label="Email *" type="email" placeholder="arjun@example.com" value={data.email || ""} onChange={(e) => update({ email: e.target.value })} />
+        <EmailVerifyField data={data} update={update} />
         <Input label="Password *" type="password" placeholder="••••••••" value={data.password || ""} onChange={(e) => update({ password: e.target.value })} hint={PASSWORD_HINT} />
       </>
     )}
@@ -410,6 +411,7 @@ const validateStep1 = (d) => {
   if (!d.authed) {
     if (!d.email?.trim()) errs.push("Email is required");
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.email)) errs.push("Enter a valid email address");
+    else if (!d.emailVerified) errs.push("Verify your email with the 6-digit code we sent before continuing");
     errs.push(...passwordErrors(d.password));
   }
   // Date of birth: required, and must be a real, non-future date within 16–80.

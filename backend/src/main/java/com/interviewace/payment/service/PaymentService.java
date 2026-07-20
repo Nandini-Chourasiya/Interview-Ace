@@ -295,8 +295,9 @@ public class PaymentService {
             professionalId, java.util.Set.of(com.interviewace.settlement.domain.SettlementStatus.PAID));
         long gross = settlements.sumGrossByProfessionalAndStatusIn(professionalId, earned);
         long commission = settlements.sumCommissionByProfessionalAndStatusIn(professionalId, earned);
-        long thisMonth = settlements.sumNetByProfessionalAndStatusInBetween(
-            professionalId, earned, thisMonthStart, null);
+        // This month = open-ended from the 1st; last month = bounded [1st, thisMonthStart).
+        long thisMonth = settlements.sumNetByProfessionalAndStatusInSince(
+            professionalId, earned, thisMonthStart);
         long lastMonth = settlements.sumNetByProfessionalAndStatusInBetween(
             professionalId, earned, lastMonthStart, thisMonthStart);
         long count = settlements.countByProfessionalIdAndStatusIn(professionalId, earned);

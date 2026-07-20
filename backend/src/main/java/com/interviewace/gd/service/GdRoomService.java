@@ -94,7 +94,8 @@ public class GdRoomService {
         validateDeveloper(userId);
 
         String category = req == null ? null : req.category();
-        var joinable = rooms.findJoinable(category == null || category.isBlank() ? null : category);
+        boolean anyCategory = category == null || category.isBlank();
+        var joinable = anyCategory ? rooms.findJoinable() : rooms.findJoinableByCategory(category);
 
         synchronized (joinLock) {
             return joinTx.execute(tx -> {

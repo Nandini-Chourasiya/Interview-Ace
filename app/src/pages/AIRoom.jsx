@@ -480,7 +480,7 @@ export const AIRoom = () => {
   const emotionInfo = faceEmotion ? (EMOTION_LABELS[faceEmotion.expression] || EMOTION_LABELS.neutral) : null;
 
   return (
-    <div className="flex h-screen flex-col bg-bg">
+    <div className="flex h-[100dvh] flex-col bg-bg">
       {/* ── Top bar ─────────────────────────────────────────────────────── */}
       <header className="flex h-14 shrink-0 items-center justify-between border-b border-line bg-bg/90 px-5 backdrop-blur-xl">
         <div className="flex items-center gap-6">

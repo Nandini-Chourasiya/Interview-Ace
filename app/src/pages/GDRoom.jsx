@@ -555,7 +555,7 @@ export const GDRoom = () => {
   const cols = tiles.length <= 1 ? 1 : tiles.length <= 4 ? 2 : tiles.length <= 9 ? 3 : 4;
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden" style={{ background: "#0d0d0d", color: "#fff" }}>
+    <div className="flex h-[100dvh] flex-col overflow-hidden" style={{ background: "#0d0d0d", color: "#fff" }}>
       {/* ── Time's-up overlay ── */}
       {roomEnded && (
         <div className="fixed inset-0 z-[9995] flex flex-col items-center justify-center gap-4 bg-black/85 backdrop-blur">

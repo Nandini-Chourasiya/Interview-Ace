@@ -9,6 +9,7 @@ import { ConfirmProvider } from "@/components/ui/Modal";
 import { AuthProvider } from "@/lib/auth";
 import { ErrorBoundary } from "@/lib/ErrorBoundary";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
+import { GuestRoute } from "@/components/auth/GuestRoute";
 import { ProApprovalGate } from "@/components/auth/ProApprovalGate";
 
 const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || "";
@@ -84,19 +85,21 @@ export default function App() {
               <Routes location={location}>
                 {/* ── Public ─────────────────────────────────────────────── */}
                 <Route path="/"                    element={<Landing />} />
-                <Route path="/login"               element={<Login />} />
-                <Route path="/signup"              element={<Signup />} />
+                {/* Guest-only: an already-signed-in user hitting these is
+                    bounced to their dashboard so they can't re-login or open a
+                    second sign-up from another tab. */}
+                <Route path="/login"               element={<GuestRoute><Login /></GuestRoute>} />
+                <Route path="/signup"              element={<GuestRoute><Signup /></GuestRoute>} />
                 <Route path="/forgot-password"     element={<ForgotPassword />} />
                 <Route path="/reset-password"      element={<ResetPassword />} />
                 <Route path="/verify-email"        element={<VerifyEmail />} />
 
-                {/* ── Onboarding — public ON PURPOSE: email signups are
-                    unauthenticated until step 1 completes (the wizard collects
-                    email+password and calls signup itself). A ProtectedRoute
-                    here bounces new users to /login before they can register.
-                    Already-authenticated (Google) users pass through fine. */}
-                <Route path="/onboarding/developer"     element={<DeveloperOnboarding />} />
-                <Route path="/onboarding/professional"  element={<ProfessionalOnboarding />} />
+                {/* ── Onboarding — guest/mid-onboarding only. Unauthenticated
+                    email signups pass through (the wizard signs them up on its
+                    final step); a user who has already completed onboarding is
+                    bounced to their dashboard so they can't re-register. */}
+                <Route path="/onboarding/developer"     element={<GuestRoute allowOnboarding><DeveloperOnboarding /></GuestRoute>} />
+                <Route path="/onboarding/professional"  element={<GuestRoute allowOnboarding><ProfessionalOnboarding /></GuestRoute>} />
 
                 {/* ── Developer ──────────────────────────────────────────── */}
                 {/* Role-guarded: professionals landing here (e.g. via an old

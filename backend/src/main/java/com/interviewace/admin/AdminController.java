@@ -20,9 +20,47 @@ import java.util.List;
 public class AdminController {
 
     private final AdminService admin;
+    private final com.interviewace.audit.AuditService audit;
 
-    public AdminController(AdminService admin) {
+    public AdminController(AdminService admin, com.interviewace.audit.AuditService audit) {
         this.admin = admin;
+        this.audit = audit;
+    }
+
+    /** Real-time platform-health snapshot (user + session counts) for the overview. */
+    @GetMapping("/overview")
+    public ResponseEntity<AdminOverviewDto> overview() {
+        return ResponseEntity.ok(admin.overview());
+    }
+
+    /** Aggregated business-analytics series (user growth, revenue, domains, sessions) for charts. */
+    @GetMapping("/analytics/reports")
+    public ResponseEntity<AdminReportsDtos.Reports> reports() {
+        return ResponseEntity.ok(admin.reports());
+    }
+
+    /** User directory across all roles. role = DEVELOPER|PROFESSIONAL|ADMIN|all; q = name/email. */
+    @GetMapping("/users")
+    public ResponseEntity<List<AdminUserDtos.UserRow>> users(
+            @RequestParam(defaultValue = "all") String role,
+            @RequestParam(required = false) String q) {
+        return ResponseEntity.ok(admin.listUsers(role, q));
+    }
+
+    /** Full account view: profile, role summary, and recent interview history. */
+    @GetMapping("/users/{id}")
+    public ResponseEntity<AdminUserDtos.UserDetail> userDetail(@PathVariable Long id) {
+        return ResponseEntity.ok(admin.userDetail(id));
+    }
+
+    /** Suspend or reactivate an account (body: {"suspended": true|false}). */
+    @PutMapping("/users/{id}/suspend")
+    public ResponseEntity<AdminUserDtos.UserRow> suspend(@PathVariable Long id,
+            @RequestBody(required = false) java.util.Map<String, Object> body) {
+        boolean suspended = body == null || !Boolean.FALSE.equals(body.get("suspended"));
+        AdminUserDtos.UserRow row = admin.setSuspended(id, suspended);
+        audit.log(suspended ? "USER_SUSPENDED" : "USER_REACTIVATED", "user", id, row.email());
+        return ResponseEntity.ok(row);
     }
 
     /**
@@ -39,12 +77,16 @@ public class AdminController {
 
     @PutMapping("/professionals/{id}/approve")
     public ResponseEntity<AdminProfessionalDto> approve(@PathVariable Long id) {
-        return ResponseEntity.ok(admin.approve(id));
+        AdminProfessionalDto dto = admin.approve(id);
+        audit.log("PROFESSIONAL_APPROVED", "professional", id, dto.name());
+        return ResponseEntity.ok(dto);
     }
 
     @PutMapping("/professionals/{id}/revoke")
     public ResponseEntity<AdminProfessionalDto> revoke(@PathVariable Long id) {
-        return ResponseEntity.ok(admin.revoke(id));
+        AdminProfessionalDto dto = admin.revoke(id);
+        audit.log("PROFESSIONAL_SUSPENDED", "professional", id, dto.name());
+        return ResponseEntity.ok(dto);
     }
 
     /** Mark the professional's payout details as reviewed (body: {"verified": true|false}). */
@@ -52,6 +94,8 @@ public class AdminController {
     public ResponseEntity<AdminProfessionalDto> verifyPayout(@PathVariable Long id,
             @RequestBody(required = false) java.util.Map<String, Object> body) {
         boolean verified = body == null || !Boolean.FALSE.equals(body.get("verified"));
-        return ResponseEntity.ok(admin.verifyPayout(id, verified));
+        AdminProfessionalDto dto = admin.verifyPayout(id, verified);
+        audit.log(verified ? "PAYOUT_VERIFIED" : "PAYOUT_UNVERIFIED", "professional", id, dto.name());
+        return ResponseEntity.ok(dto);
     }
 }

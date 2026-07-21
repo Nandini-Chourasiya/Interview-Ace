@@ -285,6 +285,51 @@ public class PaymentService {
         return pageOfPayments.map(p -> PaymentDto.from(p, nameById.get(p.getPayeeId())));
     }
 
+    /* ─────────────── admin refund console ─────────────── */
+
+    /** All refunds (pending + completed), enriched with payer/payee names. */
+    @Transactional(readOnly = true)
+    public List<com.interviewace.payment.dto.RefundDto> adminRefunds() {
+        List<Payment> list = payments.findByStatusInOrderByUpdatedAtDesc(
+            List.of(PaymentStatus.REFUND_PENDING, PaymentStatus.REFUNDED));
+        var ids = new java.util.HashSet<Long>();
+        for (Payment p : list) { ids.add(p.getPayerId()); ids.add(p.getPayeeId()); }
+        var nameById = new java.util.HashMap<Long, String>();
+        for (com.interviewace.user.domain.User u : users.findAllById(ids)) {
+            nameById.put(u.getId(), u.getName());
+        }
+        return list.stream().map(p -> refundDto(p, nameById::get)).toList();
+    }
+
+    /** Admin marks a manual refund transfer complete: REFUND_PENDING → REFUNDED. */
+    public com.interviewace.payment.dto.RefundDto markRefunded(Long paymentId) {
+        Payment p = payments.findById(paymentId)
+            .orElseThrow(() -> ApiException.notFound("Payment"));
+        if (p.getStatus() != PaymentStatus.REFUND_PENDING) {
+            throw ApiException.badRequest("Only refund-pending payments can be marked refunded");
+        }
+        p.setStatus(PaymentStatus.REFUNDED);
+        Payment saved = payments.save(p);
+        notifications.notify(saved.getPayerId(), NotificationType.SYSTEM,
+            "Refund completed",
+            "Your refund of ₹" + (saved.getAmountPaise() / 100) + " for session #"
+                + saved.getSessionId() + " has been processed.",
+            "/settings");
+        var nameById = new java.util.HashMap<Long, String>();
+        users.findById(saved.getPayerId()).ifPresent(u -> nameById.put(u.getId(), u.getName()));
+        users.findById(saved.getPayeeId()).ifPresent(u -> nameById.put(u.getId(), u.getName()));
+        return refundDto(saved, nameById::get);
+    }
+
+    private com.interviewace.payment.dto.RefundDto refundDto(
+            Payment p, java.util.function.Function<Long, String> nameOf) {
+        String reference = p.getRazorpayPaymentId() != null ? p.getRazorpayPaymentId() : p.getRazorpayOrderId();
+        return new com.interviewace.payment.dto.RefundDto(
+            p.getId(), p.getSessionId(), p.getPayerId(), nameOf.apply(p.getPayerId()),
+            p.getPayeeId(), nameOf.apply(p.getPayeeId()), p.getAmountPaise(), p.getStatus().name(),
+            reference, p.getCreatedAt(), p.getUpdatedAt());
+    }
+
     @Transactional(readOnly = true)
     public EarningsDto earnings(Long professionalId) {
         LocalDate today = LocalDate.now(ZoneOffset.UTC);

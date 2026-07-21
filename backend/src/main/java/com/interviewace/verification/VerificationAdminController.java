@@ -23,9 +23,12 @@ import java.util.Map;
 public class VerificationAdminController {
 
     private final VerificationService verification;
+    private final com.interviewace.audit.AuditService audit;
 
-    public VerificationAdminController(VerificationService verification) {
+    public VerificationAdminController(VerificationService verification,
+                                       com.interviewace.audit.AuditService audit) {
         this.verification = verification;
+        this.audit = audit;
     }
 
     @GetMapping("/professionals/{id}")
@@ -36,13 +39,17 @@ public class VerificationAdminController {
     /** body: { action: APPROVE|REJECT|REQUEST_DOCUMENTS|SUSPEND, reason, internalNote } */
     @PutMapping("/professionals/{id}/decision")
     public AdminDetailDto decide(@PathVariable Long id, @RequestBody Map<String, String> body) {
-        return verification.decide(id, body.get("action"), body.get("reason"), body.get("internalNote"));
+        AdminDetailDto dto = verification.decide(id, body.get("action"), body.get("reason"), body.get("internalNote"));
+        audit.log("VERIFICATION_" + String.valueOf(body.get("action")).toUpperCase(), "professional", id, body.get("reason"));
+        return dto;
     }
 
     /** body: { status: VERIFIED|REJECTED, note } */
     @PutMapping("/documents/{docId}/status")
     public DocumentDto reviewDocument(@PathVariable Long docId, @RequestBody Map<String, String> body) {
-        return verification.reviewDocument(docId, body.get("status"), body.get("note"));
+        DocumentDto dto = verification.reviewDocument(docId, body.get("status"), body.get("note"));
+        audit.log("DOCUMENT_" + String.valueOf(body.get("status")).toUpperCase(), "document", docId, body.get("note"));
+        return dto;
     }
 
     /** body: { ids: [..], action: APPROVE|REJECT, reason, internalNote } */
@@ -51,8 +58,11 @@ public class VerificationAdminController {
         @SuppressWarnings("unchecked")
         List<Number> raw = (List<Number>) body.getOrDefault("ids", List.of());
         List<Long> ids = raw.stream().map(Number::longValue).toList();
-        return verification.bulk(ids, (String) body.get("action"),
+        BulkResultDto res = verification.bulk(ids, (String) body.get("action"),
             (String) body.get("reason"), (String) body.get("internalNote"));
+        audit.log("VERIFICATION_BULK_" + String.valueOf(body.get("action")).toUpperCase(),
+            "professional", null, res.succeeded().size() + " succeeded, " + res.failed().size() + " failed");
+        return res;
     }
 
     @GetMapping("/analytics")

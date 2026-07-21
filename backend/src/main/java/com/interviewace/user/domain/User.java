@@ -33,6 +33,10 @@ public class User extends BaseEntity {
     @Column(name = "paused_until")
     private java.time.Instant pausedUntil;
 
+    // Admin-imposed account lock: the user keeps their data but cannot sign in.
+    @Column(nullable = false)
+    private boolean suspended = false;
+
     public Long getId() { return id; }
     public String getEmail() { return email; }
     public void setEmail(String email) { this.email = email; }
@@ -48,4 +52,6 @@ public class User extends BaseEntity {
     public void setEmailVerified(boolean emailVerified) { this.emailVerified = emailVerified; }
     public java.time.Instant getPausedUntil() { return pausedUntil; }
     public void setPausedUntil(java.time.Instant pausedUntil) { this.pausedUntil = pausedUntil; }
+    public boolean isSuspended() { return suspended; }
+    public void setSuspended(boolean suspended) { this.suspended = suspended; }
 }

@@ -80,8 +80,9 @@ public class SettlementService {
     private final NotificationService notifications;
     private final EntityManager em;
 
-    private final BigDecimal commissionPct;
-    private final int minAttendancePct;
+    private final BigDecimal commissionPct;      // env default; DB setting overrides
+    private final int minAttendancePct;          // env default; DB setting overrides
+    private final com.interviewace.settings.PlatformSettingsService settings;
 
     public SettlementService(SettlementRepository settlements,
                              PaymentRepository payments,
@@ -92,7 +93,8 @@ public class SettlementService {
                              NotificationService notifications,
                              EntityManager em,
                              @Value("${interviewace.payments.commission-percent:8.5}") BigDecimal commissionPct,
-                             @Value("${interviewace.payments.min-attendance-percent:80}") int minAttendancePct) {
+                             @Value("${interviewace.payments.min-attendance-percent:80}") int minAttendancePct,
+                             com.interviewace.settings.PlatformSettingsService settings) {
         this.settlements = settlements;
         this.payments = payments;
         this.sessions = sessions;
@@ -103,6 +105,7 @@ public class SettlementService {
         this.em = em;
         this.commissionPct = commissionPct;
         this.minAttendancePct = minAttendancePct;
+        this.settings = settings;
     }
 
     /* ─────────────── creation (called on session completion) ─────────────── */
@@ -143,8 +146,14 @@ public class SettlementService {
         int devPct = Math.min(100, Math.round(devSec * 100f / durationSec));
         int proPct = Math.min(100, Math.round(proSec * 100f / durationSec));
 
+        // Effective rates: an admin-set DB override wins, else the env default.
+        BigDecimal effCommissionPct = settings.getDecimal(
+            com.interviewace.settings.PlatformSettingsService.COMMISSION_PERCENT, commissionPct);
+        int effMinAttendancePct = settings.getInt(
+            com.interviewace.settings.PlatformSettingsService.MIN_ATTENDANCE_PERCENT, minAttendancePct);
+
         long gross = payment.getAmountPaise();
-        long commission = commissionPct.multiply(BigDecimal.valueOf(gross))
+        long commission = effCommissionPct.multiply(BigDecimal.valueOf(gross))
             .divide(BigDecimal.valueOf(100), 0, RoundingMode.HALF_UP).longValueExact();
         long net = gross - commission;
 
@@ -154,7 +163,7 @@ public class SettlementService {
         st.setProfessionalId(proId);
         st.setDeveloperId(devId);
         st.setGrossPaise(gross);
-        st.setCommissionPct(commissionPct);
+        st.setCommissionPct(effCommissionPct);
         st.setCommissionPaise(commission);
         st.setNetPaise(net);
         st.setDevAttendanceSec(devSec);
@@ -175,9 +184,9 @@ public class SettlementService {
         } else if (devSec == 0) {
             st.setStatus(SettlementStatus.PENDING_ADMIN_APPROVAL);
             st.setNote("Developer no-show — professional attended and is payable per policy");
-        } else if (proPct < minAttendancePct || devPct < minAttendancePct) {
+        } else if (proPct < effMinAttendancePct || devPct < effMinAttendancePct) {
             st.setStatus(SettlementStatus.ON_HOLD);
-            st.setNote("Attendance below " + minAttendancePct + "% threshold (dev " + devPct
+            st.setNote("Attendance below " + effMinAttendancePct + "% threshold (dev " + devPct
                 + "%, pro " + proPct + "%) — needs admin review");
         } else {
             st.setStatus(SettlementStatus.PENDING_ADMIN_APPROVAL);
@@ -186,7 +195,7 @@ public class SettlementService {
 
         if (st.getStatus() != SettlementStatus.NOT_ELIGIBLE) {
             notify(proId, "Settlement created",
-                "₹" + rupees(net) + " (after " + commissionPct + "% platform fee) for session #"
+                "₹" + rupees(net) + " (after " + effCommissionPct + "% platform fee) for session #"
                 + sessionId + " is queued for payout approval.");
         }
         log.info("Settlement {} for session {}: gross={} commission={} net={} status={}",

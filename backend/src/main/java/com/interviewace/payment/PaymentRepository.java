@@ -44,4 +44,7 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
                                           @Param("to") Instant to);
 
     long countByPayeeIdAndStatus(Long payeeId, PaymentStatus status);
+
+    // Admin refund queue: pending + completed refunds, most-recently-changed first.
+    List<Payment> findByStatusInOrderByUpdatedAtDesc(java.util.Collection<PaymentStatus> statuses);
 }

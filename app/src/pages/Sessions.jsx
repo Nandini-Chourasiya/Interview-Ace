@@ -505,34 +505,6 @@ export const Sessions = () => {
             </ul>
           )}
 
-          {/* Inline review form */}
-          {reviewFor != null && (
-            <div className="mt-6 rounded-2xl border border-line bg-bg-elevated p-6">
-              <p className="eyebrow text-ink-3 mb-3">
-                {role === "professional" ? "Rate this session & leave suggestions for the developer" : "Rate this session"}
-              </p>
-              <div className="flex items-center gap-1">
-                {[1, 2, 3, 4, 5].map((n) => (
-                  <button key={n} onClick={() => setReviewRating(n)} className={cn("text-[22px] transition-colors", n <= reviewRating ? "text-warning" : "text-ink-4 hover:text-ink-2")} aria-label={`${n} star`}>★</button>
-                ))}
-                <span className="ml-2 text-[13px] text-ink-2">{reviewRating}/5</span>
-              </div>
-              <textarea
-                value={reviewBody}
-                onChange={(e) => setReviewBody(e.target.value)}
-                maxLength={2000}
-                placeholder={role === "professional"
-                  ? "Suggestions for the developer — what went well, what should they work on next? (they'll see this and get it by email)"
-                  : "What went well? What could be better? (optional)"}
-                className="mt-4 w-full rounded-xl border border-line bg-bg p-3 text-[13.5px] text-ink focus:outline-none focus:border-line-strong"
-                rows={3}
-              />
-              <div className="mt-4 flex gap-2">
-                <Button size="sm" onClick={submitReview}>Submit review</Button>
-                <Button size="sm" variant="ghost" onClick={() => setReviewFor(null)}>Cancel</Button>
-              </div>
-            </div>
-          )}
         </>
       )}
 
@@ -552,6 +524,45 @@ export const Sessions = () => {
             ))}
           </ul>
         )
+      )}
+
+      {/* Review form — a centered modal so it's always visible on click,
+          instead of an inline block at the bottom of a long list. */}
+      {reviewFor != null && (
+        <div
+          onClick={() => setReviewFor(null)}
+          className="modal-backdrop fixed inset-0 z-[9996] flex items-center justify-center bg-black/55 p-6"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="modal-panel w-full max-w-[480px] rounded-2xl border border-line bg-bg-elevated p-6 shadow-[0_40px_80px_-20px_rgba(0,0,0,0.5)]"
+          >
+            <p className="eyebrow text-ink-3 mb-3">
+              {role === "professional" ? "Rate this session & leave suggestions for the developer" : "Rate this session"}
+            </p>
+            <div className="flex items-center gap-1">
+              {[1, 2, 3, 4, 5].map((n) => (
+                <button key={n} onClick={() => setReviewRating(n)} className={cn("text-[22px] transition-colors", n <= reviewRating ? "text-warning" : "text-ink-4 hover:text-ink-2")} aria-label={`${n} star`}>★</button>
+              ))}
+              <span className="ml-2 text-[13px] text-ink-2">{reviewRating}/5</span>
+            </div>
+            <textarea
+              value={reviewBody}
+              onChange={(e) => setReviewBody(e.target.value)}
+              maxLength={2000}
+              placeholder={role === "professional"
+                ? "Suggestions for the developer — what went well, what should they work on next? (they'll see this and get it by email)"
+                : "What went well? What could be better? (optional)"}
+              className="mt-4 w-full rounded-xl border border-line bg-bg p-3 text-[13.5px] text-ink focus:outline-none focus:border-line-strong"
+              rows={4}
+              autoFocus
+            />
+            <div className="mt-4 flex gap-2">
+              <Button size="sm" onClick={submitReview}>Submit review</Button>
+              <Button size="sm" variant="ghost" onClick={() => setReviewFor(null)}>Cancel</Button>
+            </div>
+          </div>
+        </div>
       )}
     </AppShell>
   );

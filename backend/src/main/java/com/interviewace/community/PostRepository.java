@@ -15,7 +15,12 @@ public interface PostRepository extends JpaRepository<Post, Long> {
      * same post serialise on the row instead of racing a read-modify-write
      * through the entity and silently losing increments.
      */
-    @org.springframework.data.jpa.repository.Modifying(clearAutomatically = true)
+    // flushAutomatically is REQUIRED: vote() saves the PostVote row and then
+    // calls this. Without flushing first, clearAutomatically discards the
+    // still-pending vote INSERT — the count would rise but no vote row would
+    // persist, so the one-vote-per-user toggle could never find it and every
+    // like just stacked the count.
+    @org.springframework.data.jpa.repository.Modifying(flushAutomatically = true, clearAutomatically = true)
     @Query("UPDATE Post p SET p.upvoteCount = CASE WHEN p.upvoteCount + :delta < 0 THEN 0 ELSE p.upvoteCount + :delta END WHERE p.id = :id")
     int adjustUpvoteCount(@Param("id") Long id, @Param("delta") int delta);
 

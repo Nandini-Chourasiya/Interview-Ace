@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { MetaTag } from "@/components/ui/MetaTag";
 import { cn } from "@/lib/cn";
-import { useRole, setRole as persistRole } from "@/hooks/useRole";
+import { useRole } from "@/hooks/useRole";
 import { toast } from "@/components/ui/Toast";
 import { useConfirm } from "@/components/ui/Modal";
 import { useAuth } from "@/lib/auth";
@@ -110,6 +110,7 @@ export const Settings = () => {
   const [portfolio, setPortfolio] = useState(profileBlock?.portfolioUrl || "");
   const [resumeUrl, setResumeUrl] = useState(authUser?.developer?.resumeUrl || null);
   const [resumeUploading, setResumeUploading] = useState(false);
+  const [showResume, setShowResume] = useState(false); // inline resume preview modal
   const resumeInputRef = useRef(null);
 
   // ── Payout details (professional) — UPI or bank, verified by an admin ──────
@@ -376,12 +377,6 @@ export const Settings = () => {
     }
   };
 
-  const switchRole = () => {
-    const next = isPro ? "developer" : "professional";
-    persistRole(next);
-    nav(next === "professional" ? "/dashboard/professional" : "/dashboard/developer");
-  };
-
   return (
     <AppShell title="Settings" subtitle="Account, profile, notifications.">
       <div className="grid grid-cols-1 gap-8 lg:grid-cols-[220px_1fr]">
@@ -469,10 +464,10 @@ export const Settings = () => {
                 <Block title="Resume" desc="AI reads this to tailor interviews to your background.">
                   <div className="flex items-center gap-4">
                     {resumeUrl ? (
-                      <a href={resumeUrl} target="_blank" rel="noreferrer" className="flex flex-1 items-center gap-3 rounded-xl border border-line bg-bg px-4 py-3 text-[13.5px] text-ink hover:border-line-strong transition-colors">
+                      <button type="button" onClick={() => setShowResume(true)} className="flex flex-1 items-center gap-3 rounded-xl border border-line bg-bg px-4 py-3 text-left text-[13.5px] text-ink hover:border-line-strong transition-colors">
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><path d="M14 2v6h6"/></svg>
                         View current resume
-                      </a>
+                      </button>
                     ) : (
                       <p className="flex-1 text-[13px] text-ink-3">No resume uploaded yet.</p>
                     )}
@@ -568,11 +563,6 @@ export const Settings = () => {
                 </form>
               </Block>
 
-              <Block title="Switch role" desc={`You're signed in as ${role}. Switch to ${isPro ? "developer" : "professional"} mode.`}>
-                <Button variant="outline" onClick={switchRole}>
-                  Switch to {isPro ? "developer" : "professional"} →
-                </Button>
-              </Block>
             </>
           )}
 
@@ -791,6 +781,30 @@ export const Settings = () => {
           )}
         </section>
       </div>
+
+      {/* Resume preview — shown inline in a modal instead of downloading. */}
+      {showResume && resumeUrl && (
+        <div
+          onClick={() => setShowResume(false)}
+          className="modal-backdrop fixed inset-0 z-[9996] flex items-center justify-center bg-black/55 p-6"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="modal-panel relative flex h-[85vh] w-full max-w-[900px] flex-col overflow-hidden rounded-2xl border border-line bg-bg-elevated shadow-[0_40px_80px_-20px_rgba(0,0,0,0.5)]"
+          >
+            <div className="flex items-center justify-between border-b border-line px-5 py-3">
+              <p className="text-[14px] font-medium text-ink">Your resume</p>
+              <div className="flex items-center gap-2">
+                <a href={resumeUrl} target="_blank" rel="noreferrer" className="eyebrow text-ink-3 hover:text-ink transition-colors">Open in new tab ↗</a>
+                <button onClick={() => setShowResume(false)} className="pill flex h-8 w-8 items-center justify-center border border-line hover:border-line-strong" aria-label="Close resume preview">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M18 6L6 18M6 6l12 12"/></svg>
+                </button>
+              </div>
+            </div>
+            <iframe title="Resume preview" src={resumeUrl} className="w-full flex-1 bg-bg" />
+          </div>
+        </div>
+      )}
     </AppShell>
   );
 };
@@ -817,10 +831,12 @@ const Toggle = ({ label, checked, onChange }) => {
       aria-label={label || "Toggle"}
       role="switch"
     >
-      <span className={cn("relative inline-block h-5 w-9 rounded-full transition-colors", on ? "bg-ink" : "bg-line-strong")}>
+      <span className={cn("relative inline-block h-5 w-9 shrink-0 rounded-full transition-colors", on ? "bg-ink" : "bg-line-strong")}>
         <span className={cn("absolute top-0.5 h-4 w-4 rounded-full bg-bg transition-transform duration-220", on ? "translate-x-[18px]" : "translate-x-0.5")} />
       </span>
-      {label && <span className="eyebrow text-ink-3">{label}</span>}
+      {/* `label` is the accessible name only (aria-label) — never rendered as
+          visible text, which used to overflow the compact Email/Push columns
+          and overlap the switches. */}
     </button>
   );
 };

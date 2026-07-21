@@ -214,7 +214,7 @@ export const AppShell = ({ children, role: roleProp, title, subtitle, action }) 
   const totalHits = searchSections.reduce((n, s) => n + s.items.length, 0);
 
   return (
-    <div className="flex h-screen overflow-hidden bg-bg">
+    <div className="flex h-[100dvh] overflow-hidden bg-bg">
       {/* Sidebar */}
       <aside
         id="app-sidebar"

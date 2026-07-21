@@ -648,7 +648,7 @@ export const LiveRoom = () => {
   };
 
   return (
-    <div className="flex h-screen flex-col bg-[#0a0a0a] text-white">
+    <div className="flex h-[100dvh] flex-col bg-[#0a0a0a] text-white">
       {/* Top bar */}
       <header className="flex h-14 shrink-0 items-center justify-between border-b border-white/10 px-5">
         <div className="flex items-center gap-4">

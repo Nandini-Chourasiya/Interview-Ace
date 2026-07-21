@@ -28,21 +28,27 @@ public class SupabaseStorageClient {
 
     private final String baseUrl;      // e.g. https://xyzcompany.supabase.co
     private final String serviceKey;   // service_role key — server-side only
-    private final String bucket;
+    private final String bucket;       // PRIVATE bucket (verification docs)
+    private final String publicBucket; // PUBLIC bucket (avatars, resumes); blank = unused
     private final HttpClient http = HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(10))
         .build();
 
     public SupabaseStorageClient(@Value("${interviewace.files.supabase.url:}") String baseUrl,
                                  @Value("${interviewace.files.supabase.service-key:}") String serviceKey,
-                                 @Value("${interviewace.files.supabase.bucket:interviewace-verification}") String bucket) {
+                                 @Value("${interviewace.files.supabase.bucket:interviewace-verification}") String bucket,
+                                 @Value("${interviewace.files.supabase.public-bucket:}") String publicBucket) {
         this.baseUrl = baseUrl == null ? "" : baseUrl.replaceAll("/+$", "");
         this.serviceKey = serviceKey == null ? "" : serviceKey.trim();
         this.bucket = bucket;
+        this.publicBucket = publicBucket == null ? "" : publicBucket.trim();
         if (isConfigured()) {
-            log.info("Supabase storage configured (bucket '{}') — verification documents stored remotely", bucket);
+            log.info("Supabase storage configured (private bucket '{}') — verification documents stored remotely", bucket);
+            if (isPublicConfigured()) {
+                log.info("Supabase public storage configured (public bucket '{}') — avatars & resumes stored remotely", this.publicBucket);
+            }
         } else {
-            log.info("Supabase storage not configured — verification documents use local private disk");
+            log.info("Supabase storage not configured — files use Cloudinary/local fallbacks");
         }
     }
 
@@ -50,11 +56,32 @@ public class SupabaseStorageClient {
         return !baseUrl.isBlank() && !serviceKey.isBlank();
     }
 
+    /** True when a PUBLIC bucket is set — avatars/resumes can be stored on Supabase. */
+    public boolean isPublicConfigured() {
+        return isConfigured() && !publicBucket.isBlank();
+    }
+
+    /**
+     * Uploads bytes to the PUBLIC bucket with their real content type (so a
+     * resume PDF is served as application/pdf and renders inline), and returns
+     * the public object URL that the frontend embeds directly.
+     */
+    public String uploadPublic(String objectPath, byte[] bytes, String contentType) {
+        upload(publicBucket, objectPath, bytes, contentType);
+        return baseUrl + "/storage/v1/object/public/" + publicBucket + "/" + objectPath;
+    }
+
     /** Uploads bytes to the private bucket. Returns the object path. */
     public String upload(String objectPath, byte[] bytes, String contentType) {
+        upload(bucket, objectPath, bytes, contentType);
+        return objectPath;
+    }
+
+    /** Uploads bytes to a specific bucket (private or public). */
+    private void upload(String targetBucket, String objectPath, byte[] bytes, String contentType) {
         try {
             HttpRequest req = HttpRequest.newBuilder()
-                .uri(URI.create(baseUrl + "/storage/v1/object/" + bucket + "/" + objectPath))
+                .uri(URI.create(baseUrl + "/storage/v1/object/" + targetBucket + "/" + objectPath))
                 .timeout(Duration.ofSeconds(30))
                 .header("Authorization", "Bearer " + serviceKey)
                 .header("apikey", serviceKey)
@@ -66,9 +93,8 @@ public class SupabaseStorageClient {
             if (res.statusCode() / 100 != 2) {
                 log.error("Supabase upload failed ({}): {}", res.statusCode(), res.body());
                 throw new ApiException(org.springframework.http.HttpStatus.BAD_GATEWAY,
-                    "Document storage is temporarily unavailable — please try again");
+                    "File storage is temporarily unavailable — please try again");
             }
-            return objectPath;
         } catch (ApiException e) {
             throw e;
         } catch (Exception e) {

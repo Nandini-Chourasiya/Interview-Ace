@@ -140,7 +140,10 @@ public class FileStorageService {
     }
 
     private String store(String subdir, Long userId, MultipartFile file) {
-        // Prefer Cloudinary when configured; otherwise fall back to local disk.
+        // Prefer Supabase public storage, then Cloudinary; else local disk.
+        if (supabase.isPublicConfigured()) {
+            return storeOnSupabase(subdir, userId, file);
+        }
         if (cloudinary != null) {
             return storeOnCloudinary(subdir, userId, file);
         }
@@ -154,6 +157,18 @@ public class FileStorageService {
             return props.getPublicBaseUrl() + "/" + subdir + "/" + fileName;
         } catch (IOException e) {
             throw new RuntimeException("Failed to store file", e);
+        }
+    }
+
+    private String storeOnSupabase(String subdir, Long userId, MultipartFile file) {
+        try {
+            // Keep the extension for a clean URL; the real Content-Type is what
+            // makes a resume PDF render inline in the browser instead of downloading.
+            String ext = extensionOf(file.getOriginalFilename());
+            String objectPath = subdir + "/" + userId + "-" + UUID.randomUUID() + (ext.isEmpty() ? "" : "." + ext);
+            return supabase.uploadPublic(objectPath, file.getBytes(), file.getContentType());
+        } catch (IOException e) {
+            throw new RuntimeException("Failed to read uploaded file", e);
         }
     }
 

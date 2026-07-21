@@ -16,14 +16,20 @@ public record PaymentDto(
     String razorpayOrderId,
     String razorpayPaymentId,
     Instant createdAt,
-    Instant updatedAt
+    Instant updatedAt,
+    String payeeName
 ) {
     public static PaymentDto from(Payment p) {
+        return from(p, null);
+    }
+
+    /** payeeName lets the payer's history show who they paid (null when unknown). */
+    public static PaymentDto from(Payment p, String payeeName) {
         return new PaymentDto(
             p.getId(), p.getSessionId(), p.getPayerId(), p.getPayeeId(),
             p.getAmountPaise(), p.getCurrency(), p.getStatus(),
             p.getRazorpayOrderId(), p.getRazorpayPaymentId(),
-            p.getCreatedAt(), p.getUpdatedAt()
+            p.getCreatedAt(), p.getUpdatedAt(), payeeName
         );
     }
 }

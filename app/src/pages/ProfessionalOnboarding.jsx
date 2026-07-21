@@ -7,13 +7,14 @@ import { EmailVerifyField } from "@/components/auth/EmailVerifyField";
 import { FileDropzone } from "@/components/ui/FileDropzone";
 import { useAuth } from "@/lib/auth";
 import { api } from "@/lib/api";
+import { toast } from "@/components/ui/Toast";
 import { setRole as persistRole } from "@/hooks/useRole";
 import { passwordErrors, PASSWORD_HINT } from "@/lib/password";
 
 const BASE_SKILLS = ["JavaScript", "TypeScript", "Python", "Java", "Go", "Rust", "C++", "React", "Next.js", "Node.js", "PostgreSQL", "Redis", "AWS", "Kubernetes", "System Design", "Distributed", "ML", "NLP"];
 const BASE_DOMAINS = ["Frontend", "Backend", "Full-stack", "Mobile", "DevOps", "ML/AI", "Data", "Systems", "Product", "Design", "HR"];
 const LANGUAGES = ["English", "Hindi", "Tamil", "Telugu", "Bengali", "Marathi", "Kannada"];
-const DURATIONS = ["30 min", "45 min", "60 min", "90 min"];
+const DURATIONS = ["30 min", "45 min", "60 min"];
 const EXP = ["1–3 yrs", "3–5 yrs", "5–8 yrs", "8–12 yrs", "12+ yrs"];
 
 // Employment proofs accepted by the verification system (any ONE is required).
@@ -499,8 +500,10 @@ export const ProfessionalOnboarding = () => {
 
     // Upload the verification documents from step 6 and submit for review so
     // the admin sees the profile with its resume + employment proof attached.
-    // Best-effort: a failed upload never strands the new account — documents
-    // can be re-uploaded from the dashboard's verification card.
+    // Best-effort: a failed step never strands the new account — but we DO warn
+    // the professional (instead of silently swallowing) so they know their docs
+    // didn't attach and must be re-uploaded from the dashboard's verification
+    // card, rather than assuming they're already under review.
     try {
       if (data.resumeFile) {
         await api.upload("/api/verification/documents", data.resumeFile, "file", { type: "RESUME" });
@@ -509,7 +512,12 @@ export const ProfessionalOnboarding = () => {
         await api.upload("/api/verification/documents", data.proofFile, "file", { type: data.proofType || "OTHER" });
       }
       await api.post("/api/verification/submit");
-    } catch { /* resubmit available from the dashboard */ }
+    } catch (e) {
+      toast.error(
+        (e?.message || "We couldn't submit your verification documents.")
+        + " Your profile was saved — please re-upload your resume and employment proof from your dashboard's verification card."
+      );
+    }
 
     // Refresh the cached profile so route guards see onboarding as complete.
     try { await refreshMe(); } catch {}

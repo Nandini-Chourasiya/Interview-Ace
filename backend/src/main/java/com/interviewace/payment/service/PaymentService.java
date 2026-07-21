@@ -272,8 +272,17 @@ public class PaymentService {
 
     @Transactional(readOnly = true)
     public Page<PaymentDto> myPayments(Long userId, int page, int size) {
-        return payments.findByPayerIdOrderByCreatedAtDesc(userId, PageRequest.of(page, size))
-            .map(PaymentDto::from);
+        Page<Payment> pageOfPayments =
+            payments.findByPayerIdOrderByCreatedAtDesc(userId, PageRequest.of(page, size));
+        // Batch-load payee names so the payer's history shows WHO they paid,
+        // in one query instead of a lookup per row.
+        List<Long> payeeIds = pageOfPayments.getContent().stream()
+            .map(Payment::getPayeeId).filter(java.util.Objects::nonNull).distinct().toList();
+        var nameById = new java.util.HashMap<Long, String>();
+        for (com.interviewace.user.domain.User u : users.findAllById(payeeIds)) {
+            nameById.put(u.getId(), u.getName());
+        }
+        return pageOfPayments.map(p -> PaymentDto.from(p, nameById.get(p.getPayeeId())));
     }
 
     @Transactional(readOnly = true)

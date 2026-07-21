@@ -443,9 +443,14 @@ public class VerificationService {
     }
 
     private long countProfiles(VerificationStatus st) {
+        // Only count professionals who actually finished onboarding — the admin
+        // directory list applies the same `onboardingCompleted = true` filter, so
+        // without it the analytics strip reports phantom "in review" profiles that
+        // never appear in any tab and can't be acted on.
         return ((Number) em.createQuery(
                 "SELECT COUNT(p) FROM ProfessionalProfile p, User u "
-                + "WHERE u.id = p.userId AND u.role = :role AND p.verificationStatus = :st")
+                + "WHERE u.id = p.userId AND u.role = :role AND p.onboardingCompleted = true "
+                + "AND p.verificationStatus = :st")
             .setParameter("role", Role.PROFESSIONAL)
             .setParameter("st", st)
             .getSingleResult()).longValue();

@@ -70,14 +70,18 @@ interviewace:
   files:
     storage-root: ${FILES_ROOT:./data/files}
     public-base-url: ${FILES_PUBLIC_URL:http://localhost:8080/files}
-    # Private Supabase Storage bucket for verification documents. When set,
-    # documents are stored durably in Supabase (the bucket must be PRIVATE);
-    # unset → local private disk. Reads always go through the backend's
-    # authenticated download endpoint, never a public URL.
+    # Supabase Storage. Two buckets:
+    #  • public-bucket — avatars + resumes. Must be a PUBLIC bucket; files are
+    #    served at their public URL (a resume PDF renders inline in the browser).
+    #    When set, this takes precedence over Cloudinary for avatars/resumes.
+    #  • bucket — verification documents. Must be PRIVATE; reads always go
+    #    through the backend's authenticated download endpoint, never a public
+    #    URL. Unset → local private disk.
     supabase:
       url: ${SUPABASE_URL:}
       service-key: ${SUPABASE_SERVICE_KEY:}
       bucket: ${SUPABASE_BUCKET:interviewace-verification}
+      public-bucket: ${SUPABASE_PUBLIC_BUCKET:}
   ai:
     provider: ${AI_PROVIDER:anthropic}
     # Gemini is the production provider. When GEMINI_API_KEY is set the AI

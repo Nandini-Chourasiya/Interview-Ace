@@ -466,7 +466,10 @@ export const Admin = () => {
                         <Avatar initials={initialsOf(r.name)} src={r.avatarUrl} color="#d6f33d" size="lg" />
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
-                            <p className="text-[15px] font-medium text-ink">{r.name}</p>
+                            <a href={`/profile/${r.id}`} target="_blank" rel="noopener noreferrer"
+                              className="text-[15px] font-medium text-ink hover:underline" title="Open profile">
+                              {r.name}
+                            </a>
                             <span className={cn("pill px-2 py-0.5 eyebrow", VERIF_TONE[r.verificationStatus] || "bg-warning/15 text-warning")}>
                               {VERIF_LABEL[r.verificationStatus] || r.verificationStatus}
                             </span>
@@ -493,6 +496,10 @@ export const Admin = () => {
                           )}
                         </div>
                         <div className="flex shrink-0 items-center gap-2">
+                          <a href={`/profile/${r.id}`} target="_blank" rel="noopener noreferrer"
+                            className="pill border border-line px-3 py-1.5 text-[12px] text-ink-2 hover:border-ink-3 hover:text-ink transition-colors">
+                            View profile ↗
+                          </a>
                           {r.linkedinUrl && (
                             <a href={r.linkedinUrl} target="_blank" rel="noopener noreferrer"
                               className="pill border border-line px-3 py-1.5 text-[12px] text-ink-2 hover:border-ink-3 hover:text-ink transition-colors">

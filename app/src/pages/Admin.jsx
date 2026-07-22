@@ -562,17 +562,43 @@ export const Admin = () => {
     }
   };
 
-  // ── Platform settings ────────────────────────────────────────────────────────
+  // ── Platform settings + catalogs ─────────────────────────────────────────────
   const [platformSettings, setPlatformSettings] = useState(null);
   const [settingDraft, setSettingDraft] = useState({});
   const [settingBusy, setSettingBusy] = useState(null);
+  const [catSkills, setCatSkills] = useState(null);
+  const [catDomains, setCatDomains] = useState(null);
+  const [newSkill, setNewSkill] = useState("");
+  const [newDomain, setNewDomain] = useState("");
+
+  const loadCatalogs = useCallback(async () => {
+    try {
+      const [s, d] = await Promise.all([api.get("/api/admin/catalog/skills"), api.get("/api/admin/catalog/domains")]);
+      setCatSkills(s); setCatDomains(d);
+    } catch (e) { toast.error(e.message || "Couldn't load catalogs."); setCatSkills([]); setCatDomains([]); }
+  }, []);
+
   useEffect(() => {
     if (section !== "settings") return;
-    setPlatformSettings(null);
+    setPlatformSettings(null); setCatSkills(null); setCatDomains(null);
     api.get("/api/admin/settings")
       .then((list) => { setPlatformSettings(list); setSettingDraft(Object.fromEntries(list.map((s) => [s.key, s.value]))); })
       .catch((e) => { toast.error(e.message || "Couldn't load settings."); setPlatformSettings([]); });
-  }, [section]);
+    loadCatalogs();
+  }, [section, loadCatalogs]);
+
+  const addCatalog = async (kind, name, reset) => {
+    if (!name.trim()) return;
+    try {
+      await api.post(`/api/admin/catalog/${kind}`, { name: name.trim() });
+      reset("");
+      await loadCatalogs();
+    } catch (e) { toast.error(e.message || "Couldn't add."); }
+  };
+  const deleteCatalog = async (kind, id) => {
+    try { await api.del(`/api/admin/catalog/${kind}/${id}`); await loadCatalogs(); }
+    catch (e) { toast.error(e.message || "Couldn't remove."); }
+  };
 
   const saveSetting = async (key) => {
     setSettingBusy(key);
@@ -1650,12 +1676,60 @@ export const Admin = () => {
                 ))}
               </div>
             )}
+
+            <div className="mt-8 grid grid-cols-1 gap-4 lg:grid-cols-2">
+              <CatalogManager
+                title="Skills"
+                sub="Suggestion chips shown during onboarding."
+                items={catSkills}
+                value={newSkill}
+                onChange={setNewSkill}
+                onAdd={() => addCatalog("skills", newSkill, setNewSkill)}
+                onDelete={(id) => deleteCatalog("skills", id)}
+              />
+              <CatalogManager
+                title="Interview domains"
+                sub="Bookable focus areas / interview categories."
+                items={catDomains}
+                value={newDomain}
+                onChange={setNewDomain}
+                onAdd={() => addCatalog("domains", newDomain, setNewDomain)}
+                onDelete={(id) => deleteCatalog("domains", id)}
+              />
+            </div>
           </>
         )}
       </main>
     </div>
   );
 };
+
+const CatalogManager = ({ title, sub, items, value, onChange, onAdd, onDelete }) => (
+  <div className="rounded-2xl border border-line bg-bg-elevated p-5">
+    <p className="text-[14px] font-medium text-ink">{title}</p>
+    {sub && <p className="mt-0.5 eyebrow text-ink-4">{sub}</p>}
+    <div className="mt-3 flex items-center gap-2">
+      <input
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); onAdd(); } }}
+        placeholder={`Add a ${title.toLowerCase().replace(/s$/, "")}…`}
+        className="flex-1 rounded-xl border border-line bg-bg px-3 py-2 text-[13px] text-ink placeholder:text-ink-4 focus:border-line-strong focus:outline-none"
+      />
+      <Button size="sm" onClick={onAdd} disabled={!value.trim()}>Add</Button>
+    </div>
+    <div className="mt-3 flex max-h-64 flex-wrap gap-2 overflow-y-auto">
+      {items === null && <p className="text-[12.5px] text-ink-3">Loading…</p>}
+      {items !== null && items.length === 0 && <p className="text-[12.5px] text-ink-3">Nothing yet.</p>}
+      {(items || []).map((it) => (
+        <span key={it.id} className="pill inline-flex items-center gap-1.5 border border-line bg-bg px-2.5 py-1 text-[12px] text-ink-2">
+          {it.name}
+          <button onClick={() => onDelete(it.id)} className="text-ink-4 hover:text-danger" aria-label={`Remove ${it.name}`}>✕</button>
+        </span>
+      ))}
+    </div>
+  </div>
+);
 
 const ChartCard = ({ title, sub, children }) => (
   <div className="rounded-2xl border border-line bg-bg-elevated p-4">

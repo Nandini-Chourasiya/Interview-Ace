@@ -141,12 +141,20 @@ public class AuthService {
     /** OTP challenges expire after this many seconds (single-use). */
     public static final int OTP_TTL_SECONDS = 10 * 60;
 
+    /** An admin-suspended account cannot start or refresh a session. */
+    private void assertNotSuspended(User user) {
+        if (user.isSuspended()) {
+            throw ApiException.forbidden("This account has been suspended. Please contact support.");
+        }
+    }
+
     public com.interviewace.auth.dto.LoginResult login(LoginRequest req) {
         User user = users.findByEmailIgnoreCase(req.email().toLowerCase().trim())
             .orElseThrow(() -> ApiException.unauthorized("Invalid email or password"));
         if (!encoder.matches(req.password(), user.getPasswordHash())) {
             throw ApiException.unauthorized("Invalid email or password");
         }
+        assertNotSuspended(user);
         // Admins skip the OTP so a mail outage can never lock out the back office.
         if (user.getRole() == Role.ADMIN) {
             refreshTokens.revokeAllForUser(user.getId());
@@ -206,6 +214,7 @@ public class AuthService {
         User user;
         if (existing.isPresent()) {
             user = existing.get();
+            assertNotSuspended(user);
             // Google has verified ownership of this mailbox — an account that
             // signed up with email/password but never clicked the link is
             // verified by this sign-in.
@@ -249,6 +258,7 @@ public class AuthService {
         }
         User user = users.findById(stored.getUserId())
             .orElseThrow(() -> ApiException.unauthorized("User no longer exists"));
+        assertNotSuspended(user); // a suspended user's session dies at the next refresh
         stored.setRevoked(true);
         return issueTokens(user);
     }

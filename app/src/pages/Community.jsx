@@ -251,6 +251,20 @@ export const Community = () => {
     }
   };
 
+  // Report a post or comment to the moderation queue.
+  const reportContent = async (kind, id) => {
+    const reason = window.prompt("Why are you reporting this? (e.g. spam, harassment, off-topic)");
+    if (reason === null) return;
+    if (!reason.trim()) { toast.error("Please add a reason."); return; }
+    try {
+      await api.post("/api/community/reports",
+        kind === "post" ? { postId: id, reason: reason.trim() } : { commentId: id, reason: reason.trim() });
+      toast.success("Reported — thanks. A moderator will review it.");
+    } catch (e) {
+      toast.error(e.message || "Couldn't submit the report.");
+    }
+  };
+
   const myName = user?.name || "You";
   const myInitials = initialsOf(user?.name);
 
@@ -403,6 +417,12 @@ export const Community = () => {
                         Delete
                       </button>
                     )}
+                    {user?.id != null && p.authorId !== user.id && (
+                      <button onClick={() => reportContent("post", p.id)} aria-label="Report post" className="flex items-center gap-1.5 text-ink-3 transition-colors hover:text-danger">
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 22V4a1 1 0 011-1h11l-2 4 2 4H5"/></svg>
+                        Report
+                      </button>
+                    )}
                   </footer>
 
                   {/* Inline comment thread */}
@@ -413,10 +433,18 @@ export const Community = () => {
                         <p className="text-[12.5px] text-ink-3">No replies yet — start the thread.</p>
                       )}
                       {threads[p.id].items.map((c) => (
-                        <div key={c.id} className="flex items-start gap-2.5">
+                        <div key={c.id} className="group flex items-start gap-2.5">
                           <Avatar initials={initialsOf(c.authorName)} src={c.authorAvatarUrl} color={colorFor(c.authorId)} size="sm" />
                           <div className="min-w-0 flex-1 rounded-xl bg-bg px-3 py-2">
-                            <p className="text-[12px] font-medium text-ink">{c.authorName || "Member"} <span className="eyebrow text-ink-4 ml-1">{fmtRel(c.createdAt)}</span></p>
+                            <p className="text-[12px] font-medium text-ink">
+                              {c.authorName || "Member"} <span className="eyebrow text-ink-4 ml-1">{fmtRel(c.createdAt)}</span>
+                              {user?.id != null && c.authorId !== user.id && (
+                                <button onClick={() => reportContent("comment", c.id)}
+                                  className="eyebrow text-ink-4 ml-2 opacity-0 transition-opacity hover:text-danger group-hover:opacity-100">
+                                  Report
+                                </button>
+                              )}
+                            </p>
                             <p className="mt-0.5 text-[13px] text-ink-2">{c.body}</p>
                           </div>
                         </div>

@@ -1,5 +1,9 @@
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
+import {
+  ResponsiveContainer, LineChart, Line, BarChart, Bar,
+  XAxis, YAxis, Tooltip, CartesianGrid, PieChart, Pie, Cell,
+} from "recharts";
 import { Avatar } from "@/components/ui/Avatar";
 import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/cn";
@@ -8,10 +12,55 @@ import { toast } from "@/components/ui/Toast";
 import { useAuth } from "@/lib/auth";
 
 const SECTIONS = [
+  { id: "overview", label: "Overview" },
+  { id: "users", label: "Users" },
   { id: "professionals", label: "Professionals" },
   { id: "settlements", label: "Settlements" },
+  { id: "refunds", label: "Refunds" },
+  { id: "disputes", label: "Disputes" },
   { id: "finance", label: "Finance" },
+  { id: "reports", label: "Reports" },
+  { id: "moderation", label: "Moderation" },
+  { id: "broadcast", label: "Announce" },
+  { id: "audit", label: "Audit log" },
+  { id: "settings", label: "Settings" },
 ];
+
+// Theme-neutral chart palette — mid-saturation so it reads on light and dark.
+const CHART_COLORS = ["#8b7cff", "#34d399", "#fbbf24", "#60a5fa", "#f472b6", "#f87171", "#22d3ee", "#a3e635"];
+const AXIS_TICK = { fill: "#9ca3af", fontSize: 11 };
+const monthLabel = (ym) => {
+  const [y, m] = String(ym).split("-");
+  return new Date(Number(y), Number(m) - 1, 1).toLocaleString("en-IN", { month: "short" });
+};
+
+const USER_ROLE_TABS = [
+  { id: "all", label: "All" },
+  { id: "DEVELOPER", label: "Developers" },
+  { id: "PROFESSIONAL", label: "Professionals" },
+  { id: "ADMIN", label: "Admins" },
+];
+
+const ROLE_TONE = {
+  DEVELOPER: "bg-brand-violet/15 text-brand-violet",
+  PROFESSIONAL: "bg-brand-emerald/15 text-brand-emerald",
+  ADMIN: "bg-warning/15 text-warning",
+};
+
+const DISPUTE_TABS = [
+  { id: "all", label: "All" },
+  { id: "OPEN", label: "Open" },
+  { id: "UNDER_REVIEW", label: "Under review" },
+  { id: "RESOLVED", label: "Resolved" },
+  { id: "DISMISSED", label: "Dismissed" },
+];
+const DISPUTE_TONE = {
+  OPEN: "bg-warning/15 text-warning",
+  UNDER_REVIEW: "bg-brand-violet/15 text-brand-violet",
+  RESOLVED: "bg-brand-emerald/15 text-brand-emerald",
+  DISMISSED: "bg-bg-tinted text-ink-3",
+};
+const secsToMin = (s) => (s == null ? "—" : `${Math.round(s / 60)} min`);
 
 const TABS = [
   { id: "pending", label: "Pending" },
@@ -100,7 +149,7 @@ const STATUS_LABEL = {
 export const Admin = () => {
   const nav = useNavigate();
   const { user, logout } = useAuth();
-  const [section, setSection] = useState("professionals");
+  const [section, setSection] = useState("overview");
 
   // ── Professionals ──────────────────────────────────────────────────────────
   const [tab, setTab] = useState("pending");
@@ -362,6 +411,103 @@ export const Admin = () => {
     settlementAction(s.id, "reject", { refund, note });
   };
 
+  // ── Overview ───────────────────────────────────────────────────────────────
+  // Composes three read-only endpoints into one platform-health snapshot:
+  // user/session counts (new /overview) + finance + verification analytics.
+  const [overview, setOverview] = useState(null);
+  const [ovFinance, setOvFinance] = useState(null);
+  const [ovVerif, setOvVerif] = useState(null);
+  useEffect(() => {
+    if (section !== "overview") return;
+    setOverview(null); setOvFinance(null); setOvVerif(null);
+    Promise.all([
+      api.get("/api/admin/overview"),
+      api.get("/api/admin/finance/analytics"),
+      api.get("/api/admin/verification/analytics"),
+    ])
+      .then(([o, f, v]) => { setOverview(o); setOvFinance(f); setOvVerif(v); })
+      .catch((e) => { toast.error(e.message || "Couldn't load overview."); setOverview({}); setOvFinance({}); setOvVerif({}); });
+  }, [section]);
+
+  // ── Users (developers + professionals) ──────────────────────────────────────
+  const [uTab, setUTab] = useState("all");
+  const [uQuery, setUQuery] = useState("");
+  const [uDebounced, setUDebounced] = useState("");
+  const [uRows, setURows] = useState(null);
+  const [uDetail, setUDetail] = useState(null);   // expanded UserDetail
+  const [uBusyId, setUBusyId] = useState(null);
+
+  useEffect(() => {
+    const t = setTimeout(() => setUDebounced(uQuery.trim()), 350);
+    return () => clearTimeout(t);
+  }, [uQuery]);
+
+  const loadUsers = useCallback(async () => {
+    setURows(null);
+    setUDetail(null);
+    try {
+      const params = new URLSearchParams({ role: uTab });
+      if (uDebounced) params.set("q", uDebounced);
+      setURows(await api.get(`/api/admin/users?${params}`));
+    } catch (e) {
+      toast.error(e.message || "Couldn't load users.");
+      setURows([]);
+    }
+  }, [uTab, uDebounced]);
+
+  useEffect(() => { if (section === "users") loadUsers(); }, [loadUsers, section]);
+
+  const openUserDetail = async (id) => {
+    if (uDetail?.id === id) { setUDetail(null); return; }
+    try {
+      setUDetail(await api.get(`/api/admin/users/${id}`));
+    } catch (e) {
+      toast.error(e.message || "Couldn't load user.");
+    }
+  };
+
+  const setSuspended = async (row, suspended) => {
+    if (suspended && !window.confirm(`Suspend ${row.name}? They won't be able to sign in until reactivated.`)) return;
+    setUBusyId(row.id);
+    try {
+      await api.put(`/api/admin/users/${row.id}/suspend`, { suspended });
+      toast.success(suspended ? `${row.name} suspended.` : `${row.name} reactivated.`);
+      await loadUsers();
+    } catch (e) {
+      toast.error(e.message || "Action failed.");
+    } finally {
+      setUBusyId(null);
+    }
+  };
+
+  // ── Refunds ─────────────────────────────────────────────────────────────────
+  const [refunds, setRefunds] = useState(null);
+  const [refundBusyId, setRefundBusyId] = useState(null);
+  const loadRefunds = useCallback(async () => {
+    setRefunds(null);
+    try {
+      setRefunds(await api.get("/api/admin/refunds"));
+    } catch (e) {
+      toast.error(e.message || "Couldn't load refunds.");
+      setRefunds([]);
+    }
+  }, []);
+  useEffect(() => { if (section === "refunds") loadRefunds(); }, [loadRefunds, section]);
+
+  const markRefunded = async (row) => {
+    if (!window.confirm(`Mark the ₹${Math.round((row.amountPaise || 0) / 100).toLocaleString()} refund to ${row.payerName || "the developer"} as completed?`)) return;
+    setRefundBusyId(row.paymentId);
+    try {
+      await api.put(`/api/admin/refunds/${row.paymentId}/mark-refunded`);
+      toast.success("Refund marked completed.");
+      await loadRefunds();
+    } catch (e) {
+      toast.error(e.message || "Action failed.");
+    } finally {
+      setRefundBusyId(null);
+    }
+  };
+
   // ── Finance analytics ──────────────────────────────────────────────────────
   const [finance, setFinance] = useState(null);
   useEffect(() => {
@@ -370,6 +516,171 @@ export const Admin = () => {
     api.get("/api/admin/finance/analytics")
       .then(setFinance)
       .catch((e) => { toast.error(e.message || "Couldn't load analytics."); setFinance({}); });
+  }, [section]);
+
+  // ── Disputes ──────────────────────────────────────────────────────────────────
+  const [dTab, setDTab] = useState("all");
+  const [disputes, setDisputes] = useState(null);
+  const [dDetail, setDDetail] = useState(null);
+  const [dBusy, setDBusy] = useState(false);
+  const loadDisputes = useCallback(async () => {
+    setDisputes(null);
+    setDDetail(null);
+    try {
+      const params = new URLSearchParams(dTab === "all" ? {} : { status: dTab });
+      setDisputes(await api.get(`/api/admin/disputes?${params}`));
+    } catch (e) {
+      toast.error(e.message || "Couldn't load disputes.");
+      setDisputes([]);
+    }
+  }, [dTab]);
+  useEffect(() => { if (section === "disputes") loadDisputes(); }, [loadDisputes, section]);
+
+  const openDispute = async (id) => {
+    if (dDetail?.id === id) { setDDetail(null); return; }
+    try { setDDetail(await api.get(`/api/admin/disputes/${id}`)); }
+    catch (e) { toast.error(e.message || "Couldn't load dispute."); }
+  };
+
+  const decideDispute = async (id, action) => {
+    let resolution;
+    if (action === "RESOLVE" || action === "DISMISS") {
+      resolution = window.prompt(`${action === "RESOLVE" ? "Resolution" : "Reason for dismissal"} (shown to the person who raised it):`);
+      if (resolution === null) return;
+    }
+    setDBusy(true);
+    try {
+      const d = await api.put(`/api/admin/disputes/${id}/decision`, { action, resolution: resolution || undefined });
+      setDDetail(d);
+      toast.success(`Dispute ${action.toLowerCase()}d.`);
+      await loadDisputes();
+      setDDetail(d);
+    } catch (e) {
+      toast.error(e.message || "Action failed.");
+    } finally {
+      setDBusy(false);
+    }
+  };
+
+  // ── Platform settings + catalogs ─────────────────────────────────────────────
+  const [platformSettings, setPlatformSettings] = useState(null);
+  const [settingDraft, setSettingDraft] = useState({});
+  const [settingBusy, setSettingBusy] = useState(null);
+  const [catSkills, setCatSkills] = useState(null);
+  const [catDomains, setCatDomains] = useState(null);
+  const [newSkill, setNewSkill] = useState("");
+  const [newDomain, setNewDomain] = useState("");
+
+  const loadCatalogs = useCallback(async () => {
+    try {
+      const [s, d] = await Promise.all([api.get("/api/admin/catalog/skills"), api.get("/api/admin/catalog/domains")]);
+      setCatSkills(s); setCatDomains(d);
+    } catch (e) { toast.error(e.message || "Couldn't load catalogs."); setCatSkills([]); setCatDomains([]); }
+  }, []);
+
+  useEffect(() => {
+    if (section !== "settings") return;
+    setPlatformSettings(null); setCatSkills(null); setCatDomains(null);
+    api.get("/api/admin/settings")
+      .then((list) => { setPlatformSettings(list); setSettingDraft(Object.fromEntries(list.map((s) => [s.key, s.value]))); })
+      .catch((e) => { toast.error(e.message || "Couldn't load settings."); setPlatformSettings([]); });
+    loadCatalogs();
+  }, [section, loadCatalogs]);
+
+  const addCatalog = async (kind, name, reset) => {
+    if (!name.trim()) return;
+    try {
+      await api.post(`/api/admin/catalog/${kind}`, { name: name.trim() });
+      reset("");
+      await loadCatalogs();
+    } catch (e) { toast.error(e.message || "Couldn't add."); }
+  };
+  const deleteCatalog = async (kind, id) => {
+    try { await api.del(`/api/admin/catalog/${kind}/${id}`); await loadCatalogs(); }
+    catch (e) { toast.error(e.message || "Couldn't remove."); }
+  };
+
+  const saveSetting = async (key) => {
+    setSettingBusy(key);
+    try {
+      const list = await api.put("/api/admin/settings", { key, value: settingDraft[key] });
+      setPlatformSettings(list);
+      setSettingDraft(Object.fromEntries(list.map((s) => [s.key, s.value])));
+      toast.success("Setting saved.");
+    } catch (e) {
+      toast.error(e.message || "Couldn't save setting.");
+    } finally {
+      setSettingBusy(null);
+    }
+  };
+
+  // ── Community moderation ─────────────────────────────────────────────────────
+  const [mReports, setMReports] = useState(null);
+  const [mBusyId, setMBusyId] = useState(null);
+  const loadModeration = useCallback(async () => {
+    setMReports(null);
+    try { setMReports(await api.get("/api/admin/moderation/reports")); }
+    catch (e) { toast.error(e.message || "Couldn't load reports."); setMReports([]); }
+  }, []);
+  useEffect(() => { if (section === "moderation") loadModeration(); }, [loadModeration, section]);
+
+  const dismissReport = async (r) => {
+    setMBusyId(r.id);
+    try {
+      await api.put(`/api/admin/moderation/reports/${r.id}/dismiss`);
+      toast.success("Report dismissed.");
+      await loadModeration();
+    } catch (e) { toast.error(e.message || "Action failed."); }
+    finally { setMBusyId(null); }
+  };
+
+  const removeContent = async (r) => {
+    if (!window.confirm(`Remove this ${r.contentType}? This can't be undone.`)) return;
+    setMBusyId(r.id);
+    try {
+      await api.del(`/api/admin/moderation/${r.contentType === "post" ? "posts" : "comments"}/${r.contentId}`);
+      toast.success(`${r.contentType === "post" ? "Post" : "Comment"} removed.`);
+      await loadModeration();
+    } catch (e) { toast.error(e.message || "Action failed."); }
+    finally { setMBusyId(null); }
+  };
+
+  // ── Broadcast announcement ────────────────────────────────────────────────────
+  const [bTitle, setBTitle] = useState("");
+  const [bBody, setBBody] = useState("");
+  const [bRole, setBRole] = useState("ALL");
+  const [bEmail, setBEmail] = useState(false);
+  const [bSending, setBSending] = useState(false);
+  const sendBroadcast = async () => {
+    if (!bTitle.trim() || !bBody.trim()) { toast.error("Add a title and message."); return; }
+    if (!window.confirm(`Send this announcement to ${bRole === "ALL" ? "all users" : bRole.toLowerCase() + "s"}${bEmail ? " (in-app + email)" : ""}?`)) return;
+    setBSending(true);
+    try {
+      const res = await api.post("/api/admin/broadcast", { title: bTitle.trim(), body: bBody.trim(), role: bRole, email: bEmail });
+      toast.success(`Sent to ${res.recipients} user${res.recipients === 1 ? "" : "s"}.`);
+      setBTitle(""); setBBody(""); setBEmail(false);
+    } catch (e) { toast.error(e.message || "Couldn't send announcement."); }
+    finally { setBSending(false); }
+  };
+
+  // ── Audit log ────────────────────────────────────────────────────────────────
+  const [audit, setAudit] = useState(null);
+  useEffect(() => {
+    if (section !== "audit") return;
+    setAudit(null);
+    api.get("/api/admin/audit?size=100")
+      .then((res) => setAudit(res.content || []))
+      .catch((e) => { toast.error(e.message || "Couldn't load audit log."); setAudit([]); });
+  }, [section]);
+
+  // ── Reports (charts) ─────────────────────────────────────────────────────────
+  const [reports, setReports] = useState(null);
+  useEffect(() => {
+    if (section !== "reports") return;
+    setReports(null);
+    api.get("/api/admin/analytics/reports")
+      .then(setReports)
+      .catch((e) => { toast.error(e.message || "Couldn't load reports."); setReports({}); });
   }, [section]);
 
   if (user && user.role !== "ADMIN") {
@@ -400,6 +711,179 @@ export const Admin = () => {
             </button>
           ))}
         </div>
+
+        {/* ── OVERVIEW ──────────────────────────────────────────────────── */}
+        {section === "overview" && (
+          <>
+            <h1 className="display mt-8 text-[30px]">Platform overview</h1>
+            <p className="mt-1.5 text-[13.5px] text-ink-3">Real-time snapshot of platform health.</p>
+
+            {(!overview || !ovFinance || !ovVerif) ? (
+              <div className="mt-8 rounded-2xl border border-line bg-bg-elevated p-10 text-center text-[13.5px] text-ink-3">Loading…</div>
+            ) : (
+              <div className="mt-8 space-y-8">
+                <section>
+                  <p className="eyebrow text-ink-3 mb-3">People</p>
+                  <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+                    <FinCard label="Total users" value={String(overview.totalUsers ?? 0)} />
+                    <FinCard label="Developers" value={String(overview.developers ?? 0)} />
+                    <FinCard label="Professionals" value={String(overview.professionals ?? 0)} sub={`${overview.verifiedProfessionals ?? 0} verified`} />
+                    <FinCard label="Pending verification" value={String((ovVerif.underReview ?? 0) + (ovVerif.additionalDocs ?? 0))} sub={`${ovVerif.additionalDocs ?? 0} awaiting docs`} tone="text-warning" />
+                    <FinCard label="Admins" value={String(overview.admins ?? 0)} />
+                  </div>
+                </section>
+
+                <section>
+                  <p className="eyebrow text-ink-3 mb-3">Sessions</p>
+                  <div className="grid grid-cols-2 gap-4 lg:grid-cols-5">
+                    <FinCard label="Total sessions" value={String(overview.totalSessions ?? 0)} />
+                    <FinCard label="Active now" value={String(overview.activeSessions ?? 0)} tone={overview.activeSessions ? "text-brand-emerald" : undefined} />
+                    <FinCard label="Completed interviews" value={String(overview.completedSessions ?? 0)} />
+                    <FinCard label="Scheduled" value={String(overview.scheduledSessions ?? 0)} />
+                    <FinCard label="Cancelled" value={String(overview.cancelledSessions ?? 0)} />
+                  </div>
+                </section>
+
+                <section>
+                  <p className="eyebrow text-ink-3 mb-3">Revenue &amp; payouts</p>
+                  <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+                    <FinCard label="Today's revenue" value={rupees(ovFinance.todayRevenuePaise)} />
+                    <FinCard label="Monthly revenue" value={rupees(ovFinance.monthRevenuePaise)} />
+                    <FinCard label="Platform commission" value={rupees(ovFinance.platformCommissionPaise)} sub="on paid settlements" />
+                    <FinCard label="Paid out" value={rupees(ovFinance.paidOutNetPaise)} sub={`${ovFinance.paidSettlementCount ?? 0} settlements`} />
+                    <FinCard label="Pending settlements" value={rupees(ovFinance.pendingSettlementNetPaise)} sub={`${ovFinance.pendingSettlementCount ?? 0} waiting`} tone="text-warning" />
+                    <FinCard label="Refunds pending" value={rupees(ovFinance.refundPendingPaise)} sub={`${ovFinance.refundPendingCount ?? 0} to process`} tone="text-danger" />
+                    <FinCard label="Refunded" value={rupees(ovFinance.refundedPaise)} sub={`${ovFinance.refundedCount ?? 0} completed`} />
+                    <FinCard label="No-shows" value={String(ovFinance.noShowCount ?? 0)} sub="professional no-shows" />
+                  </div>
+                </section>
+              </div>
+            )}
+          </>
+        )}
+
+        {/* ── USERS ─────────────────────────────────────────────────────── */}
+        {section === "users" && (
+          <>
+            <h1 className="display mt-8 text-[30px]">Users</h1>
+            <p className="mt-1.5 text-[13.5px] text-ink-3">Every developer, professional and admin — profiles, activity and account status.</p>
+
+            <div className="mt-8 flex flex-wrap gap-1.5">
+              {USER_ROLE_TABS.map((t) => (
+                <button key={t.id} onClick={() => setUTab(t.id)}
+                  className={cn("pill px-4 py-1.5 text-[12.5px] transition-colors",
+                    uTab === t.id ? "bg-ink text-bg" : "bg-bg-tinted text-ink-2 hover:text-ink")}>
+                  {t.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="mt-4">
+              <input
+                value={uQuery}
+                onChange={(e) => setUQuery(e.target.value)}
+                placeholder="Search by name or email…"
+                className="w-full rounded-xl border border-line bg-bg-elevated px-3.5 py-2.5 text-[13px] text-ink placeholder:text-ink-4 focus:border-line-strong focus:outline-none"
+                aria-label="Search users"
+              />
+            </div>
+
+            <div className="mt-6">
+              {uRows === null && (
+                <div className="rounded-2xl border border-line bg-bg-elevated p-10 text-center text-[13.5px] text-ink-3">Loading…</div>
+              )}
+              {uRows !== null && uRows.length === 0 && (
+                <div className="rounded-2xl border border-dashed border-line p-10 text-center">
+                  <p className="text-[14px] text-ink-2">{uDebounced ? `No users match “${uDebounced}”.` : "No users yet."}</p>
+                </div>
+              )}
+              {uRows !== null && uRows.length > 0 && (
+                <ul className="space-y-3">
+                  {uRows.map((r) => (
+                    <li key={r.id} className="rounded-2xl border border-line bg-bg-elevated">
+                      <div className="flex flex-wrap items-center gap-4 p-5">
+                        <Avatar initials={initialsOf(r.name)} src={r.avatarUrl} color="#8b7cff" size="lg" />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <a href={`/profile/${r.id}`} target="_blank" rel="noopener noreferrer"
+                              className="text-[15px] font-medium text-ink hover:underline" title="Open profile">{r.name}</a>
+                            <span className={cn("pill px-2 py-0.5 eyebrow", ROLE_TONE[r.role] || "bg-bg-tinted text-ink-3")}>{r.role.toLowerCase()}</span>
+                            {r.suspended && <span className="pill bg-danger/15 px-2 py-0.5 eyebrow text-danger">suspended</span>}
+                            {!r.emailVerified && <span className="pill bg-warning/15 px-2 py-0.5 eyebrow text-warning">unverified email</span>}
+                          </div>
+                          <p className="mt-0.5 truncate text-[13px] text-ink-3">{r.email}</p>
+                          <p className="mt-1 eyebrow text-ink-4">Joined {fmtDate(r.createdAt)}</p>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <Button variant="outline" size="sm" onClick={() => openUserDetail(r.id)}>
+                            {uDetail?.id === r.id ? "Close" : "View"}
+                          </Button>
+                          {r.role !== "ADMIN" && (
+                            r.suspended ? (
+                              <Button size="sm" disabled={uBusyId === r.id} onClick={() => setSuspended(r, false)}>
+                                {uBusyId === r.id ? "…" : "Reactivate"}
+                              </Button>
+                            ) : (
+                              <Button variant="ghost" size="sm" className="!text-danger hover:!bg-danger/10" disabled={uBusyId === r.id} onClick={() => setSuspended(r, true)}>
+                                {uBusyId === r.id ? "…" : "Suspend"}
+                              </Button>
+                            )
+                          )}
+                        </div>
+                      </div>
+
+                      {uDetail?.id === r.id && (
+                        <div className="border-t border-line px-5 py-4">
+                          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+                            <div>
+                              <p className="eyebrow text-ink-3 mb-2">Account</p>
+                              <p className="text-[12.5px] text-ink-2">Email {uDetail.emailVerified ? "verified" : "unverified"}</p>
+                              <p className="text-[12.5px] text-ink-2">Joined {fmtDate(uDetail.createdAt)}</p>
+                              {uDetail.pausedUntil && <p className="text-[12.5px] text-warning">Paused until {fmtDate(uDetail.pausedUntil)}</p>}
+                            </div>
+                            <div>
+                              <p className="eyebrow text-ink-3 mb-2">{uDetail.role === "PROFESSIONAL" ? "Professional" : uDetail.role === "DEVELOPER" ? "Developer" : "Role"}</p>
+                              {uDetail.role === "DEVELOPER" && (
+                                <>
+                                  <p className="text-[12.5px] text-ink-2">XP {uDetail.xp ?? 0} · streak {uDetail.streakDays ?? 0}d · {uDetail.totalSessions ?? 0} sessions</p>
+                                  {uDetail.domain && <p className="text-[12.5px] text-ink-2">Focus · {uDetail.domain}</p>}
+                                  {uDetail.resumeUrl && <a href={uDetail.resumeUrl} target="_blank" rel="noreferrer" className="eyebrow text-ink-3 hover:text-ink">Resume ↗</a>}
+                                </>
+                              )}
+                              {uDetail.role === "PROFESSIONAL" && (
+                                <>
+                                  <p className="text-[12.5px] text-ink-2">{[uDetail.headline, uDetail.company].filter(Boolean).join(" · ") || "Profile incomplete"}</p>
+                                  <p className="text-[12.5px] text-ink-2">{VERIF_LABEL[uDetail.verificationStatus] || uDetail.verificationStatus || "—"}{uDetail.hourlyRatePaise ? ` · ₹${Math.round(uDetail.hourlyRatePaise / 100).toLocaleString()}/hr` : ""}</p>
+                                  <p className="eyebrow text-ink-4">{uDetail.verified ? "Verified" : "Not verified"} · payout {uDetail.payoutVerified ? "verified" : "unverified"}</p>
+                                </>
+                              )}
+                              {uDetail.role === "ADMIN" && <p className="text-[12.5px] text-ink-3">Administrator account.</p>}
+                            </div>
+                            <div>
+                              <p className="eyebrow text-ink-3 mb-2">Recent sessions</p>
+                              {(!uDetail.recentSessions || uDetail.recentSessions.length === 0) && <p className="text-[12.5px] text-ink-3">No sessions yet.</p>}
+                              <div className="max-h-56 overflow-y-auto pr-1">
+                                {(uDetail.recentSessions || []).map((s) => (
+                                  <div key={s.id} className="mb-1.5 rounded-lg border border-line bg-bg px-2.5 py-1.5">
+                                    <p className="text-[11.5px] text-ink-2">
+                                      #{s.id} · {(s.type || "").toLowerCase()} · {(s.status || "").toLowerCase().replace(/_/g, " ")}
+                                      {s.counterpart ? ` · ${s.counterpart}` : ""}
+                                    </p>
+                                    <p className="eyebrow text-ink-4">{s.domain || "—"}{s.durationMin ? ` · ${s.durationMin} min` : ""} · {fmtDate(s.scheduledAt)}</p>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </>
+        )}
 
         {/* ── PROFESSIONALS ─────────────────────────────────────────────── */}
         {section === "professionals" && (
@@ -466,7 +950,10 @@ export const Admin = () => {
                         <Avatar initials={initialsOf(r.name)} src={r.avatarUrl} color="#d6f33d" size="lg" />
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
-                            <p className="text-[15px] font-medium text-ink">{r.name}</p>
+                            <a href={`/profile/${r.id}`} target="_blank" rel="noopener noreferrer"
+                              className="text-[15px] font-medium text-ink hover:underline" title="Open profile">
+                              {r.name}
+                            </a>
                             <span className={cn("pill px-2 py-0.5 eyebrow", VERIF_TONE[r.verificationStatus] || "bg-warning/15 text-warning")}>
                               {VERIF_LABEL[r.verificationStatus] || r.verificationStatus}
                             </span>
@@ -493,6 +980,10 @@ export const Admin = () => {
                           )}
                         </div>
                         <div className="flex shrink-0 items-center gap-2">
+                          <a href={`/profile/${r.id}`} target="_blank" rel="noopener noreferrer"
+                            className="pill border border-line px-3 py-1.5 text-[12px] text-ink-2 hover:border-ink-3 hover:text-ink transition-colors">
+                            View profile ↗
+                          </a>
                           {r.linkedinUrl && (
                             <a href={r.linkedinUrl} target="_blank" rel="noopener noreferrer"
                               className="pill border border-line px-3 py-1.5 text-[12px] text-ink-2 hover:border-ink-3 hover:text-ink transition-colors">
@@ -783,6 +1274,148 @@ export const Admin = () => {
           </>
         )}
 
+        {/* ── REFUNDS ───────────────────────────────────────────────────── */}
+        {section === "refunds" && (
+          <>
+            <h1 className="display mt-8 text-[30px]">Refunds</h1>
+            <p className="mt-1.5 text-[13.5px] text-ink-3">
+              Every pending and completed refund. Transfer the amount to the developer, then mark it completed.
+            </p>
+
+            <div className="mt-8">
+              {refunds === null && (
+                <div className="rounded-2xl border border-line bg-bg-elevated p-10 text-center text-[13.5px] text-ink-3">Loading…</div>
+              )}
+              {refunds !== null && refunds.length === 0 && (
+                <div className="rounded-2xl border border-dashed border-line p-10 text-center">
+                  <p className="text-[14px] text-ink-2">No refunds yet.</p>
+                  <p className="mt-1 eyebrow text-ink-4">Refunds from no-shows, cancellations and rejected settlements appear here.</p>
+                </div>
+              )}
+              {refunds !== null && refunds.length > 0 && (
+                <ul className="space-y-3">
+                  {refunds.map((r) => (
+                    <li key={r.paymentId} className="rounded-2xl border border-line bg-bg-elevated p-5">
+                      <div className="flex flex-wrap items-center gap-3">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="text-[14.5px] font-medium text-ink">{r.payerName || "Developer"}</p>
+                            <span className="eyebrow text-ink-4">refund · from</span>
+                            <p className="text-[13.5px] text-ink-2">{r.payeeName || "Professional"}</p>
+                            <span className={cn("pill px-2 py-0.5 eyebrow", r.status === "REFUNDED" ? "bg-brand-emerald/15 text-brand-emerald" : "bg-warning/15 text-warning")}>
+                              {r.status === "REFUNDED" ? "Completed" : "Pending"}
+                            </span>
+                          </div>
+                          <p className="mt-1 eyebrow text-ink-4">
+                            Session #{r.sessionId} · {fmtDate(r.createdAt)}
+                            {r.reference ? ` · ref ${r.reference}` : ""}
+                          </p>
+                        </div>
+                        <div className="shrink-0 text-right">
+                          <p className="font-mono text-[15px] tabular-nums text-ink">{rupees(r.amountPaise)}</p>
+                          {r.status === "REFUNDED"
+                            ? <p className="eyebrow text-success">Completed {fmtDate(r.updatedAt)}</p>
+                            : (
+                              <Button variant="outline" size="sm" className="mt-1" disabled={refundBusyId === r.paymentId} onClick={() => markRefunded(r)}>
+                                {refundBusyId === r.paymentId ? "…" : "Mark refunded"}
+                              </Button>
+                            )}
+                        </div>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </>
+        )}
+
+        {/* ── DISPUTES ──────────────────────────────────────────────────── */}
+        {section === "disputes" && (
+          <>
+            <h1 className="display mt-8 text-[30px]">Disputes</h1>
+            <p className="mt-1.5 text-[13.5px] text-ink-3">Issues reported by developers and professionals. Review the evidence, then resolve or dismiss.</p>
+
+            <div className="mt-8 flex flex-wrap gap-1.5">
+              {DISPUTE_TABS.map((t) => (
+                <button key={t.id} onClick={() => setDTab(t.id)}
+                  className={cn("pill px-4 py-1.5 text-[12.5px] transition-colors",
+                    dTab === t.id ? "bg-ink text-bg" : "bg-bg-tinted text-ink-2 hover:text-ink")}>
+                  {t.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="mt-6">
+              {disputes === null && (
+                <div className="rounded-2xl border border-line bg-bg-elevated p-10 text-center text-[13.5px] text-ink-3">Loading…</div>
+              )}
+              {disputes !== null && disputes.length === 0 && (
+                <div className="rounded-2xl border border-dashed border-line p-10 text-center">
+                  <p className="text-[14px] text-ink-2">No disputes here.</p>
+                </div>
+              )}
+              {disputes !== null && disputes.length > 0 && (
+                <ul className="space-y-3">
+                  {disputes.map((d) => (
+                    <li key={d.id} className="rounded-2xl border border-line bg-bg-elevated">
+                      <div className="flex flex-wrap items-start gap-3 p-5">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="text-[14.5px] font-medium text-ink">{d.raisedByName || "User"}</p>
+                            {d.againstName && <><span className="eyebrow text-ink-4">vs</span><p className="text-[13.5px] text-ink-2">{d.againstName}</p></>}
+                            <span className={cn("pill px-2 py-0.5 eyebrow", DISPUTE_TONE[d.status] || "bg-bg-tinted text-ink-3")}>{(d.status || "").toLowerCase().replace(/_/g, " ")}</span>
+                          </div>
+                          <p className="mt-1 line-clamp-2 text-[13px] text-ink-2">{d.reason}</p>
+                          <p className="mt-1 eyebrow text-ink-4">{d.sessionId ? `Session #${d.sessionId} · ` : ""}{fmtDate(d.createdAt)}</p>
+                        </div>
+                        <Button variant="outline" size="sm" onClick={() => openDispute(d.id)}>
+                          {dDetail?.id === d.id ? "Close" : "Review"}
+                        </Button>
+                      </div>
+
+                      {dDetail?.id === d.id && (
+                        <div className="border-t border-line px-5 py-4">
+                          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+                            <div>
+                              <p className="eyebrow text-ink-3 mb-2">Complaint</p>
+                              <p className="text-[12.5px] text-ink-2">{dDetail.reason}</p>
+                              <p className="mt-2 eyebrow text-ink-4">Raised by {dDetail.raisedByName}{dDetail.raisedByRole ? ` (${dDetail.raisedByRole.toLowerCase()})` : ""}</p>
+                              {dDetail.resolution && <p className="mt-2 text-[12px] text-ink-2">Resolution: {dDetail.resolution}</p>}
+                            </div>
+                            <div>
+                              <p className="eyebrow text-ink-3 mb-2">Session</p>
+                              <p className="text-[12.5px] text-ink-2">{dDetail.sessionDomain || "—"} · {(dDetail.sessionStatus || "—").toLowerCase()}{dDetail.durationMin ? ` · ${dDetail.durationMin} min` : ""}</p>
+                              <p className="text-[12.5px] text-ink-2">Scheduled {fmtDate(dDetail.scheduledAt)} {fmtTime(dDetail.scheduledAt)}</p>
+                              <p className="mt-1 eyebrow text-ink-4">Payment: {dDetail.paymentStatus || "—"}</p>
+                            </div>
+                            <div>
+                              <p className="eyebrow text-ink-3 mb-2">Attendance</p>
+                              <p className="text-[12.5px] text-ink-2">Developer · {secsToMin(dDetail.devAttendanceSec)}</p>
+                              <p className="text-[12.5px] text-ink-2">Professional · {secsToMin(dDetail.proAttendanceSec)}</p>
+                            </div>
+                          </div>
+                          <div className="mt-4 flex flex-wrap gap-2 border-t border-line pt-4">
+                            {dDetail.status !== "UNDER_REVIEW" && dDetail.status !== "RESOLVED" && dDetail.status !== "DISMISSED" && (
+                              <Button size="sm" variant="outline" disabled={dBusy} onClick={() => decideDispute(d.id, "REVIEW")}>Mark under review</Button>
+                            )}
+                            {dDetail.status !== "RESOLVED" && dDetail.status !== "DISMISSED" && (
+                              <>
+                                <Button size="sm" disabled={dBusy} onClick={() => decideDispute(d.id, "RESOLVE")}>Resolve</Button>
+                                <Button size="sm" variant="ghost" className="!text-danger hover:!bg-danger/10" disabled={dBusy} onClick={() => decideDispute(d.id, "DISMISS")}>Dismiss</Button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </>
+        )}
+
         {/* ── FINANCE ───────────────────────────────────────────────────── */}
         {section === "finance" && (
           <>
@@ -806,10 +1439,309 @@ export const Admin = () => {
             )}
           </>
         )}
+
+        {/* ── REPORTS (charts) ──────────────────────────────────────────── */}
+        {section === "reports" && (
+          <>
+            <h1 className="display mt-8 text-[30px]">Reports</h1>
+            <p className="mt-1.5 text-[13.5px] text-ink-3">User growth, revenue, popular domains and session mix.</p>
+
+            {reports === null ? (
+              <div className="mt-8 rounded-2xl border border-line bg-bg-elevated p-10 text-center text-[13.5px] text-ink-3">Loading…</div>
+            ) : (
+              <div className="mt-8 grid grid-cols-1 gap-4 lg:grid-cols-2">
+                <ChartCard title="User growth" sub="New signups per month">
+                  <ResponsiveContainer width="100%" height={240}>
+                    <LineChart data={(reports.userGrowth || []).map((p) => ({ label: monthLabel(p.label), value: p.value }))}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#9ca3af22" />
+                      <XAxis dataKey="label" tick={AXIS_TICK} tickLine={false} axisLine={false} />
+                      <YAxis allowDecimals={false} tick={AXIS_TICK} tickLine={false} axisLine={false} width={28} />
+                      <Tooltip />
+                      <Line type="monotone" dataKey="value" name="Signups" stroke={CHART_COLORS[0]} strokeWidth={2} dot={false} />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </ChartCard>
+
+                <ChartCard title="Revenue" sub="Captured revenue per month (₹)">
+                  <ResponsiveContainer width="100%" height={240}>
+                    <BarChart data={(reports.revenueByMonth || []).map((p) => ({ label: monthLabel(p.label), rupees: Math.round((p.value || 0) / 100) }))}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#9ca3af22" />
+                      <XAxis dataKey="label" tick={AXIS_TICK} tickLine={false} axisLine={false} />
+                      <YAxis tick={AXIS_TICK} tickLine={false} axisLine={false} width={44} />
+                      <Tooltip formatter={(v) => [`₹${Number(v).toLocaleString()}`, "Revenue"]} />
+                      <Bar dataKey="rupees" name="Revenue" fill={CHART_COLORS[1]} radius={[4, 4, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </ChartCard>
+
+                <ChartCard title="Top domains" sub="Most-booked session domains">
+                  {(reports.topDomains || []).length === 0 ? (
+                    <EmptyChart />
+                  ) : (
+                    <ResponsiveContainer width="100%" height={240}>
+                      <BarChart layout="vertical" data={(reports.topDomains || []).map((p) => ({ label: p.label, value: p.value }))} margin={{ left: 24 }}>
+                        <XAxis type="number" allowDecimals={false} tick={AXIS_TICK} tickLine={false} axisLine={false} />
+                        <YAxis type="category" dataKey="label" tick={AXIS_TICK} tickLine={false} axisLine={false} width={90} />
+                        <Tooltip />
+                        <Bar dataKey="value" name="Sessions" fill={CHART_COLORS[3]} radius={[0, 4, 4, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  )}
+                </ChartCard>
+
+                <ChartCard title="Session mix" sub="By type and status">
+                  {((reports.sessionsByType || []).length + (reports.sessionsByStatus || []).length) === 0 ? (
+                    <EmptyChart />
+                  ) : (
+                    <ResponsiveContainer width="100%" height={240}>
+                      <PieChart>
+                        <Tooltip />
+                        <Pie data={(reports.sessionsByType || []).map((p) => ({ name: p.label, value: p.value }))} dataKey="value" nameKey="name" cx="30%" cy="50%" outerRadius={70} label>
+                          {(reports.sessionsByType || []).map((_, i) => <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />)}
+                        </Pie>
+                        <Pie data={(reports.sessionsByStatus || []).map((p) => ({ name: p.label, value: p.value }))} dataKey="value" nameKey="name" cx="72%" cy="50%" innerRadius={40} outerRadius={70} label>
+                          {(reports.sessionsByStatus || []).map((_, i) => <Cell key={i} fill={CHART_COLORS[(i + 3) % CHART_COLORS.length]} />)}
+                        </Pie>
+                      </PieChart>
+                    </ResponsiveContainer>
+                  )}
+                </ChartCard>
+              </div>
+            )}
+          </>
+        )}
+        {/* ── MODERATION ────────────────────────────────────────────────── */}
+        {section === "moderation" && (
+          <>
+            <h1 className="display mt-8 text-[30px]">Moderation</h1>
+            <p className="mt-1.5 text-[13.5px] text-ink-3">Reported posts and comments. Dismiss the report or remove the content.</p>
+
+            <div className="mt-8">
+              {mReports === null && (
+                <div className="rounded-2xl border border-line bg-bg-elevated p-10 text-center text-[13.5px] text-ink-3">Loading…</div>
+              )}
+              {mReports !== null && mReports.length === 0 && (
+                <div className="rounded-2xl border border-dashed border-line p-10 text-center">
+                  <p className="text-[14px] text-ink-2">Nothing reported.</p>
+                </div>
+              )}
+              {mReports !== null && mReports.length > 0 && (
+                <ul className="space-y-3">
+                  {mReports.map((r) => (
+                    <li key={r.id} className="rounded-2xl border border-line bg-bg-elevated p-5">
+                      <div className="flex flex-wrap items-start gap-3">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="pill bg-bg-tinted px-2 py-0.5 eyebrow text-ink-2">{r.contentType}</span>
+                            <span className={cn("pill px-2 py-0.5 eyebrow",
+                              r.status === "OPEN" ? "bg-warning/15 text-warning"
+                              : r.status === "ACTIONED" ? "bg-danger/15 text-danger" : "bg-bg-tinted text-ink-3")}>
+                              {r.status.toLowerCase()}
+                            </span>
+                            {r.authorName && <span className="eyebrow text-ink-4">by {r.authorName}</span>}
+                          </div>
+                          <p className="mt-1 text-[13px] text-ink">{r.preview || "—"}</p>
+                          <p className="mt-1 eyebrow text-ink-4">Reported by {r.reporterName || "a user"} · {fmtDate(r.createdAt)}</p>
+                          <p className="mt-0.5 text-[12.5px] text-ink-2">“{r.reason}”</p>
+                        </div>
+                        {r.status === "OPEN" && (
+                          <div className="flex shrink-0 items-center gap-2">
+                            <Button variant="ghost" size="sm" disabled={mBusyId === r.id} onClick={() => dismissReport(r)}>Dismiss</Button>
+                            <Button variant="ghost" size="sm" className="!text-danger hover:!bg-danger/10" disabled={mBusyId === r.id} onClick={() => removeContent(r)}>
+                              {mBusyId === r.id ? "…" : `Remove ${r.contentType}`}
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </>
+        )}
+
+        {/* ── ANNOUNCE (broadcast) ──────────────────────────────────────── */}
+        {section === "broadcast" && (
+          <>
+            <h1 className="display mt-8 text-[30px]">Announce</h1>
+            <p className="mt-1.5 text-[13.5px] text-ink-3">Send a platform-wide notification. Reaches every recipient's in-app inbox, and their email if you choose.</p>
+
+            <div className="mt-8 max-w-[640px] space-y-4 rounded-2xl border border-line bg-bg-elevated p-6">
+              <div>
+                <label className="eyebrow text-ink-3">Title</label>
+                <input value={bTitle} onChange={(e) => setBTitle(e.target.value)} maxLength={120}
+                  placeholder="Scheduled maintenance tonight"
+                  className="mt-1 w-full rounded-xl border border-line bg-bg px-3.5 py-2.5 text-[13px] text-ink placeholder:text-ink-4 focus:border-line-strong focus:outline-none" />
+              </div>
+              <div>
+                <label className="eyebrow text-ink-3">Message</label>
+                <textarea value={bBody} onChange={(e) => setBBody(e.target.value)} rows={5} maxLength={2000}
+                  placeholder="We'll be down for ~15 minutes at 2am IST for an upgrade…"
+                  className="mt-1 w-full rounded-xl border border-line bg-bg px-3.5 py-2.5 text-[13px] text-ink placeholder:text-ink-4 focus:border-line-strong focus:outline-none" />
+              </div>
+              <div className="flex flex-wrap items-center gap-4">
+                <div className="flex items-center gap-2">
+                  <span className="eyebrow text-ink-3">Audience</span>
+                  <select value={bRole} onChange={(e) => setBRole(e.target.value)}
+                    className="rounded-xl border border-line bg-bg px-3 py-2 text-[12.5px] text-ink focus:outline-none">
+                    <option value="ALL">Everyone</option>
+                    <option value="DEVELOPER">Developers</option>
+                    <option value="PROFESSIONAL">Professionals</option>
+                  </select>
+                </div>
+                <label className="flex items-center gap-2 text-[13px] text-ink-2">
+                  <input type="checkbox" checked={bEmail} onChange={(e) => setBEmail(e.target.checked)} className="h-4 w-4 accent-[var(--ink)]" />
+                  Also send email
+                </label>
+              </div>
+              <Button size="sm" disabled={bSending} onClick={sendBroadcast}>{bSending ? "Sending…" : "Send announcement"}</Button>
+            </div>
+          </>
+        )}
+
+        {/* ── AUDIT LOG ─────────────────────────────────────────────────── */}
+        {section === "audit" && (
+          <>
+            <h1 className="display mt-8 text-[30px]">Audit log</h1>
+            <p className="mt-1.5 text-[13.5px] text-ink-3">Every critical admin action — approvals, settlements, refunds, suspensions. Append-only.</p>
+
+            <div className="mt-8">
+              {audit === null && (
+                <div className="rounded-2xl border border-line bg-bg-elevated p-10 text-center text-[13.5px] text-ink-3">Loading…</div>
+              )}
+              {audit !== null && audit.length === 0 && (
+                <div className="rounded-2xl border border-dashed border-line p-10 text-center">
+                  <p className="text-[14px] text-ink-2">No admin actions recorded yet.</p>
+                </div>
+              )}
+              {audit !== null && audit.length > 0 && (
+                <div className="overflow-hidden rounded-2xl border border-line bg-bg-elevated">
+                  <ul className="divide-y divide-line">
+                    {audit.map((a) => (
+                      <li key={a.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3">
+                        <span className="pill bg-bg-tinted px-2 py-0.5 font-mono text-[11px] text-ink-2">{a.action}</span>
+                        <span className="min-w-0 flex-1 truncate text-[13px] text-ink">
+                          {a.targetType ? `${a.targetType}${a.targetId != null ? ` #${a.targetId}` : ""}` : "—"}
+                          {a.detail ? <span className="text-ink-3"> · {a.detail}</span> : null}
+                        </span>
+                        <span className="eyebrow text-ink-4">{a.actorEmail || "system"}</span>
+                        <span className="eyebrow text-ink-4">{fmtDate(a.createdAt)} {fmtTime(a.createdAt)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          </>
+        )}
+
+        {/* ── PLATFORM SETTINGS ─────────────────────────────────────────── */}
+        {section === "settings" && (
+          <>
+            <h1 className="display mt-8 text-[30px]">Platform settings</h1>
+            <p className="mt-1.5 text-[13.5px] text-ink-3">
+              Operational parameters. A saved value overrides the built-in default and takes effect immediately — no redeploy.
+            </p>
+
+            {platformSettings === null ? (
+              <div className="mt-8 rounded-2xl border border-line bg-bg-elevated p-10 text-center text-[13.5px] text-ink-3">Loading…</div>
+            ) : (
+              <div className="mt-8 space-y-3">
+                {platformSettings.map((s) => (
+                  <div key={s.key} className="rounded-2xl border border-line bg-bg-elevated p-5">
+                    <div className="flex flex-wrap items-start justify-between gap-4">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <p className="text-[14px] font-medium text-ink">{s.label}</p>
+                          {s.overridden && <span className="pill bg-brand-violet/15 px-2 py-0.5 eyebrow text-brand-violet">custom</span>}
+                        </div>
+                        <p className="mt-0.5 text-[12.5px] text-ink-3">{s.description}</p>
+                        <p className="mt-0.5 eyebrow text-ink-4">Default: {s.defaultValue}</p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <input
+                          value={settingDraft[s.key] ?? ""}
+                          onChange={(e) => setSettingDraft((d) => ({ ...d, [s.key]: e.target.value }))}
+                          inputMode={s.type === "int" || s.type === "decimal" ? "decimal" : "text"}
+                          className="w-56 rounded-xl border border-line bg-bg px-3 py-2 text-[13px] text-ink focus:border-line-strong focus:outline-none"
+                          aria-label={s.label}
+                        />
+                        <Button size="sm" disabled={settingBusy === s.key || settingDraft[s.key] === s.value} onClick={() => saveSetting(s.key)}>
+                          {settingBusy === s.key ? "…" : "Save"}
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="mt-8 grid grid-cols-1 gap-4 lg:grid-cols-2">
+              <CatalogManager
+                title="Skills"
+                sub="Suggestion chips shown during onboarding."
+                items={catSkills}
+                value={newSkill}
+                onChange={setNewSkill}
+                onAdd={() => addCatalog("skills", newSkill, setNewSkill)}
+                onDelete={(id) => deleteCatalog("skills", id)}
+              />
+              <CatalogManager
+                title="Interview domains"
+                sub="Bookable focus areas / interview categories."
+                items={catDomains}
+                value={newDomain}
+                onChange={setNewDomain}
+                onAdd={() => addCatalog("domains", newDomain, setNewDomain)}
+                onDelete={(id) => deleteCatalog("domains", id)}
+              />
+            </div>
+          </>
+        )}
       </main>
     </div>
   );
 };
+
+const CatalogManager = ({ title, sub, items, value, onChange, onAdd, onDelete }) => (
+  <div className="rounded-2xl border border-line bg-bg-elevated p-5">
+    <p className="text-[14px] font-medium text-ink">{title}</p>
+    {sub && <p className="mt-0.5 eyebrow text-ink-4">{sub}</p>}
+    <div className="mt-3 flex items-center gap-2">
+      <input
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); onAdd(); } }}
+        placeholder={`Add a ${title.toLowerCase().replace(/s$/, "")}…`}
+        className="flex-1 rounded-xl border border-line bg-bg px-3 py-2 text-[13px] text-ink placeholder:text-ink-4 focus:border-line-strong focus:outline-none"
+      />
+      <Button size="sm" onClick={onAdd} disabled={!value.trim()}>Add</Button>
+    </div>
+    <div className="mt-3 flex max-h-64 flex-wrap gap-2 overflow-y-auto">
+      {items === null && <p className="text-[12.5px] text-ink-3">Loading…</p>}
+      {items !== null && items.length === 0 && <p className="text-[12.5px] text-ink-3">Nothing yet.</p>}
+      {(items || []).map((it) => (
+        <span key={it.id} className="pill inline-flex items-center gap-1.5 border border-line bg-bg px-2.5 py-1 text-[12px] text-ink-2">
+          {it.name}
+          <button onClick={() => onDelete(it.id)} className="text-ink-4 hover:text-danger" aria-label={`Remove ${it.name}`}>✕</button>
+        </span>
+      ))}
+    </div>
+  </div>
+);
+
+const ChartCard = ({ title, sub, children }) => (
+  <div className="rounded-2xl border border-line bg-bg-elevated p-4">
+    <p className="text-[14px] font-medium text-ink">{title}</p>
+    {sub && <p className="mt-0.5 eyebrow text-ink-4">{sub}</p>}
+    <div className="mt-3">{children}</div>
+  </div>
+);
+
+const EmptyChart = () => (
+  <div className="flex h-[240px] items-center justify-center text-[13px] text-ink-3">No data yet.</div>
+);
 
 const FinCard = ({ label, value, sub, tone }) => (
   <div className="rounded-2xl border border-line bg-bg-elevated p-4">

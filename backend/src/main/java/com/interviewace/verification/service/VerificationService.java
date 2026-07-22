@@ -58,8 +58,9 @@ public class VerificationService {
     private final Mailer mailer;
     private final EntityManager em;
 
-    private final int expiryDays;
-    private final int fallbackReviewDays;
+    private final int expiryDays;            // env default; DB setting overrides
+    private final int fallbackReviewDays;    // env default; DB setting overrides
+    private final com.interviewace.settings.PlatformSettingsService settings;
 
     public VerificationService(VerificationRequestRepository requests,
                                VerificationDocumentRepository documents,
@@ -71,7 +72,8 @@ public class VerificationService {
                                Mailer mailer,
                                EntityManager em,
                                @Value("${interviewace.verification.expiry-days:730}") int expiryDays,
-                               @Value("${interviewace.verification.estimated-review-days:2}") int fallbackReviewDays) {
+                               @Value("${interviewace.verification.estimated-review-days:2}") int fallbackReviewDays,
+                               com.interviewace.settings.PlatformSettingsService settings) {
         this.requests = requests;
         this.documents = documents;
         this.events = events;
@@ -83,6 +85,12 @@ public class VerificationService {
         this.em = em;
         this.expiryDays = expiryDays;
         this.fallbackReviewDays = fallbackReviewDays;
+        this.settings = settings;
+    }
+
+    /** Verification validity window in days — DB override wins over the env default. */
+    private int effExpiryDays() {
+        return settings.getInt(com.interviewace.settings.PlatformSettingsService.VERIFICATION_EXPIRY_DAYS, expiryDays);
     }
 
     /* ─────────────── professional side ─────────────── */
@@ -282,7 +290,7 @@ public class VerificationService {
                 req.setDecidedAt(Instant.now());
                 setStatus(p, VerificationStatus.VERIFIED);
                 p.setVerifiedAt(Instant.now());
-                p.setVerificationExpiresAt(Instant.now().plus(Duration.ofDays(expiryDays)));
+                p.setVerificationExpiresAt(Instant.now().plus(Duration.ofDays(effExpiryDays())));
                 event(proId, req.getId(), "APPROVED", reason, "ADMIN");
                 notify(proId, "Verification approved 🎉",
                     "You're verified — you now appear in developer search and can accept requests.");
@@ -409,7 +417,7 @@ public class VerificationService {
         for (ProfessionalProfile p : lapsed) {
             setStatus(p, VerificationStatus.EXPIRED);
             event(p.getUserId(), null, "EXPIRED",
-                "Verification expired after " + expiryDays + " days", "SYSTEM");
+                "Verification expired after " + effExpiryDays() + " days", "SYSTEM");
             notify(p.getUserId(), "Verification expired",
                 "Your verification has expired — upload your latest employment proof and resubmit.");
             email(p.getUserId(), "Verification expired — InterviewAce",
@@ -430,7 +438,9 @@ public class VerificationService {
     @Transactional(readOnly = true)
     public int estimatedReviewDays() {
         double avg = avgReviewDays();
-        return avg <= 0 ? fallbackReviewDays : Math.max(1, (int) Math.ceil(avg));
+        int fallback = settings.getInt(
+            com.interviewace.settings.PlatformSettingsService.ESTIMATED_REVIEW_DAYS, fallbackReviewDays);
+        return avg <= 0 ? fallback : Math.max(1, (int) Math.ceil(avg));
     }
 
     private double avgReviewDays() {
@@ -443,9 +453,14 @@ public class VerificationService {
     }
 
     private long countProfiles(VerificationStatus st) {
+        // Only count professionals who actually finished onboarding — the admin
+        // directory list applies the same `onboardingCompleted = true` filter, so
+        // without it the analytics strip reports phantom "in review" profiles that
+        // never appear in any tab and can't be acted on.
         return ((Number) em.createQuery(
                 "SELECT COUNT(p) FROM ProfessionalProfile p, User u "
-                + "WHERE u.id = p.userId AND u.role = :role AND p.verificationStatus = :st")
+                + "WHERE u.id = p.userId AND u.role = :role AND p.onboardingCompleted = true "
+                + "AND p.verificationStatus = :st")
             .setParameter("role", Role.PROFESSIONAL)
             .setParameter("st", st)
             .getSingleResult()).longValue();

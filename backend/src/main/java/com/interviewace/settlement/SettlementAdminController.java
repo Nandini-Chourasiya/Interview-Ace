@@ -22,9 +22,12 @@ import java.util.Map;
 public class SettlementAdminController {
 
     private final SettlementService settlements;
+    private final com.interviewace.audit.AuditService audit;
 
-    public SettlementAdminController(SettlementService settlements) {
+    public SettlementAdminController(SettlementService settlements,
+                                     com.interviewace.audit.AuditService audit) {
         this.settlements = settlements;
+        this.audit = audit;
     }
 
     /**
@@ -85,24 +88,32 @@ public class SettlementAdminController {
 
     @PutMapping("/settlements/{id}/approve")
     public SettlementDto approve(@PathVariable Long id) {
-        return settlements.approve(id);
+        SettlementDto dto = settlements.approve(id);
+        audit.log("SETTLEMENT_APPROVED", "settlement", id, null);
+        return dto;
     }
 
     @PutMapping("/settlements/{id}/hold")
     public SettlementDto hold(@PathVariable Long id, @RequestBody(required = false) Map<String, String> body) {
-        return settlements.hold(id, body == null ? null : body.get("note"));
+        SettlementDto dto = settlements.hold(id, body == null ? null : body.get("note"));
+        audit.log("SETTLEMENT_HELD", "settlement", id, body == null ? null : body.get("note"));
+        return dto;
     }
 
     @PutMapping("/settlements/{id}/mark-paid")
     public SettlementDto markPaid(@PathVariable Long id, @RequestBody Map<String, String> body) {
-        return settlements.markPaid(id, body.get("utr"), body.get("note"));
+        SettlementDto dto = settlements.markPaid(id, body.get("utr"), body.get("note"));
+        audit.log("SETTLEMENT_PAID", "settlement", id, "UTR " + body.get("utr"));
+        return dto;
     }
 
     @PutMapping("/settlements/{id}/reject")
     public SettlementDto reject(@PathVariable Long id, @RequestBody(required = false) Map<String, Object> body) {
         boolean refund = body != null && Boolean.TRUE.equals(body.get("refund"));
         String note = body == null ? null : (String) body.get("note");
-        return settlements.reject(id, refund, note);
+        SettlementDto dto = settlements.reject(id, refund, note);
+        audit.log(refund ? "SETTLEMENT_REJECTED_REFUND" : "SETTLEMENT_REJECTED", "settlement", id, note);
+        return dto;
     }
 
     @GetMapping("/finance/analytics")

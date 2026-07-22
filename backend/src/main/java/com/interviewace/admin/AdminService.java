@@ -40,6 +40,214 @@ public class AdminService {
     }
 
     /**
+     * Real-time platform-health snapshot: user counts by role and session counts
+     * by status. Read-only aggregation over existing tables — additive, touches
+     * no write path. Revenue/settlement/refund/verification numbers come from the
+     * finance and verification analytics endpoints the overview screen also calls.
+     */
+    @Transactional(readOnly = true)
+    public AdminOverviewDto overview() {
+        return new AdminOverviewDto(
+            countUsers(null),
+            countUsers(Role.DEVELOPER),
+            countUsers(Role.PROFESSIONAL),
+            countUsers(Role.ADMIN),
+            countVerifiedProfessionals(),
+            countSessions(null),
+            countSessions(com.interviewace.ai.domain.SessionStatus.IN_PROGRESS),
+            countSessions(com.interviewace.ai.domain.SessionStatus.SCHEDULED),
+            countSessions(com.interviewace.ai.domain.SessionStatus.COMPLETED),
+            countSessions(com.interviewace.ai.domain.SessionStatus.CANCELLED)
+        );
+    }
+
+    private long countUsers(Role role) {
+        String jpql = "SELECT COUNT(u) FROM User u" + (role == null ? "" : " WHERE u.role = :role");
+        var q = em.createQuery(jpql, Long.class);
+        if (role != null) q.setParameter("role", role);
+        return q.getSingleResult();
+    }
+
+    private long countVerifiedProfessionals() {
+        return em.createQuery(
+                "SELECT COUNT(p) FROM ProfessionalProfile p WHERE p.verified = true", Long.class)
+            .getSingleResult();
+    }
+
+    private long countSessions(com.interviewace.ai.domain.SessionStatus status) {
+        String jpql = "SELECT COUNT(s) FROM MockSession s" + (status == null ? "" : " WHERE s.status = :st");
+        var q = em.createQuery(jpql, Long.class);
+        if (status != null) q.setParameter("st", status);
+        return q.getSingleResult();
+    }
+
+    /* ─────────────── analytics & reports (charts) ─────────────── */
+
+    /**
+     * Business-analytics series for the reports screen. Monthly buckets are
+     * computed in Java from raw timestamps so the queries stay portable across
+     * H2 (dev) and PostgreSQL (prod) — no DB-specific date functions.
+     */
+    @Transactional(readOnly = true)
+    public AdminReportsDtos.Reports reports() {
+        return new AdminReportsDtos.Reports(
+            userGrowthByMonth(), revenueByMonth(), topDomains(), sessionsByType(), sessionsByStatus());
+    }
+
+    private String monthKey(java.time.Instant t) {
+        return java.time.YearMonth.from(t.atZone(java.time.ZoneOffset.UTC)).toString(); // yyyy-MM
+    }
+
+    private List<AdminReportsDtos.Point> lastTwelveMonths(java.util.Map<String, Long> byMonth) {
+        var out = new java.util.ArrayList<AdminReportsDtos.Point>();
+        java.time.YearMonth ym = java.time.YearMonth.now(java.time.ZoneOffset.UTC).minusMonths(11);
+        for (int i = 0; i < 12; i++) {
+            out.add(new AdminReportsDtos.Point(ym.toString(), byMonth.getOrDefault(ym.toString(), 0L)));
+            ym = ym.plusMonths(1);
+        }
+        return out;
+    }
+
+    private List<AdminReportsDtos.Point> userGrowthByMonth() {
+        List<java.time.Instant> dates = em.createQuery("SELECT u.createdAt FROM User u", java.time.Instant.class).getResultList();
+        var counts = new java.util.HashMap<String, Long>();
+        for (java.time.Instant t : dates) if (t != null) counts.merge(monthKey(t), 1L, Long::sum);
+        return lastTwelveMonths(counts);
+    }
+
+    private List<AdminReportsDtos.Point> revenueByMonth() {
+        List<Object[]> rows = em.createQuery(
+                "SELECT p.createdAt, p.amountPaise FROM Payment p "
+                + "WHERE p.status = com.interviewace.payment.domain.PaymentStatus.SUCCESS", Object[].class)
+            .getResultList();
+        var sums = new java.util.HashMap<String, Long>();
+        for (Object[] r : rows) {
+            java.time.Instant t = (java.time.Instant) r[0];
+            Long amt = (Long) r[1];
+            if (t != null && amt != null) sums.merge(monthKey(t), amt, Long::sum);
+        }
+        return lastTwelveMonths(sums);
+    }
+
+    private List<AdminReportsDtos.Point> topDomains() {
+        List<Object[]> rows = em.createQuery(
+                "SELECT s.domain, COUNT(s) FROM MockSession s WHERE s.domain IS NOT NULL "
+                + "GROUP BY s.domain ORDER BY COUNT(s) DESC", Object[].class)
+            .setMaxResults(8).getResultList();
+        return rows.stream()
+            .map(r -> new AdminReportsDtos.Point((String) r[0], ((Number) r[1]).longValue())).toList();
+    }
+
+    private List<AdminReportsDtos.Point> sessionsByType() {
+        List<Object[]> rows = em.createQuery(
+                "SELECT s.sessionType, COUNT(s) FROM MockSession s GROUP BY s.sessionType", Object[].class)
+            .getResultList();
+        return rows.stream().map(r -> new AdminReportsDtos.Point(
+            r[0] == null ? "UNKNOWN" : ((Enum<?>) r[0]).name(), ((Number) r[1]).longValue())).toList();
+    }
+
+    private List<AdminReportsDtos.Point> sessionsByStatus() {
+        List<Object[]> rows = em.createQuery(
+                "SELECT s.status, COUNT(s) FROM MockSession s GROUP BY s.status", Object[].class)
+            .getResultList();
+        return rows.stream().map(r -> new AdminReportsDtos.Point(
+            r[0] == null ? "UNKNOWN" : ((Enum<?>) r[0]).name(), ((Number) r[1]).longValue())).toList();
+    }
+
+    /* ─────────────── user management (developers + professionals) ─────────────── */
+
+    /**
+     * Admin user directory across all roles.
+     *  role: DEVELOPER | PROFESSIONAL | ADMIN | all (default)
+     *  q:    matches name or email
+     */
+    @Transactional(readOnly = true)
+    public List<AdminUserDtos.UserRow> listUsers(String role, String q) {
+        Role roleEnum = null;
+        if (role != null && !role.isBlank() && !role.equalsIgnoreCase("all")) {
+            try { roleEnum = Role.valueOf(role.trim().toUpperCase()); }
+            catch (IllegalArgumentException ignored) { /* treat unknown as "all" */ }
+        }
+        boolean hasQ = q != null && !q.isBlank();
+        var query = em.createQuery(
+                "SELECT u FROM User u WHERE 1 = 1"
+                + (roleEnum == null ? "" : " AND u.role = :role")
+                + (hasQ ? " AND (lower(u.name) LIKE :q OR lower(u.email) LIKE :q)" : "")
+                + " ORDER BY u.createdAt DESC", User.class)
+            .setMaxResults(200);
+        if (roleEnum != null) query.setParameter("role", roleEnum);
+        if (hasQ) query.setParameter("q", "%" + q.trim().toLowerCase() + "%");
+        return query.getResultList().stream().map(u -> new AdminUserDtos.UserRow(
+            u.getId(), u.getName(), u.getEmail(), u.getRole().name(), u.getAvatarUrl(),
+            u.isEmailVerified(), u.isSuspended(), u.getCreatedAt())).toList();
+    }
+
+    /** Full admin view of one user: account, role profile, and recent interview history. */
+    @Transactional(readOnly = true)
+    public AdminUserDtos.UserDetail userDetail(Long id) {
+        User u = users.findById(id).orElseThrow(() -> ApiException.notFound("User"));
+        Integer xp = null, streak = null, totalSessions = null;
+        String resumeUrl = null, domain = null;
+        String company = null, headline = null, verificationStatus = null;
+        Long hourlyRatePaise = null;
+        Boolean verified = null, payoutVerified = null;
+        if (u.getRole() == Role.DEVELOPER) {
+            var dp = em.find(com.interviewace.user.domain.DeveloperProfile.class, id);
+            if (dp != null) {
+                xp = dp.getXp(); streak = dp.getStreakDays(); totalSessions = dp.getTotalSessions();
+                resumeUrl = dp.getResumeUrl(); domain = dp.getDomain();
+            }
+        } else if (u.getRole() == Role.PROFESSIONAL) {
+            ProfessionalProfile pp = proProfiles.findById(id).orElse(null);
+            if (pp != null) {
+                company = pp.getCompany(); headline = pp.getHeadline();
+                verificationStatus = pp.getVerificationStatus().name();
+                hourlyRatePaise = pp.getHourlyRatePaise() == null ? null : pp.getHourlyRatePaise().longValue();
+                verified = pp.isVerified(); payoutVerified = pp.isPayoutVerified();
+            }
+        }
+        return new AdminUserDtos.UserDetail(
+            u.getId(), u.getName(), u.getEmail(), u.getRole().name(), u.getAvatarUrl(),
+            u.isEmailVerified(), u.isSuspended(), u.getPausedUntil(), u.getCreatedAt(),
+            xp, streak, totalSessions, resumeUrl, domain,
+            company, headline, verificationStatus, hourlyRatePaise, verified, payoutVerified,
+            recentSessions(id));
+    }
+
+    private List<AdminUserDtos.SessionRow> recentSessions(Long userId) {
+        List<com.interviewace.ai.domain.MockSession> list = em.createQuery(
+                "SELECT s FROM MockSession s WHERE s.developer.id = :id OR s.professional.id = :id "
+                + "ORDER BY s.createdAt DESC", com.interviewace.ai.domain.MockSession.class)
+            .setParameter("id", userId).setMaxResults(20).getResultList();
+        return list.stream().map(s -> {
+            String counterpart = null;
+            boolean userIsDev = s.getDeveloper() != null && s.getDeveloper().getId().equals(userId);
+            if (userIsDev) {
+                counterpart = s.getProfessional() == null ? null : s.getProfessional().getName();
+            } else if (s.getProfessional() != null) {
+                counterpart = s.getDeveloper() == null ? null : s.getDeveloper().getName();
+            }
+            return new AdminUserDtos.SessionRow(
+                s.getId(),
+                s.getSessionType() == null ? null : s.getSessionType().name(),
+                s.getStatus() == null ? null : s.getStatus().name(),
+                s.getDomain(), s.getDurationMin(), counterpart, s.getScheduledAt());
+        }).toList();
+    }
+
+    /** Suspend or reactivate an account (admins can't be suspended). */
+    public AdminUserDtos.UserRow setSuspended(Long id, boolean suspended) {
+        User u = users.findById(id).orElseThrow(() -> ApiException.notFound("User"));
+        if (u.getRole() == Role.ADMIN) {
+            throw ApiException.badRequest("Admin accounts cannot be suspended");
+        }
+        u.setSuspended(suspended);
+        users.save(u);
+        return new AdminUserDtos.UserRow(u.getId(), u.getName(), u.getEmail(), u.getRole().name(),
+            u.getAvatarUrl(), u.isEmailVerified(), u.isSuspended(), u.getCreatedAt());
+    }
+
+    /**
      * Professional directory with verification-status filters and search.
      *  status: pending (PENDING + UNDER_REVIEW, default) | approved/verified |
      *          rejected | docs (additional documents) | suspended | expired | all

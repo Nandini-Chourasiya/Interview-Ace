@@ -315,6 +315,22 @@ export const Sessions = () => {
     }
   };
 
+  // General issue report (any participant) → admin dispute-resolution queue.
+  // Distinct from the developer's payout dispute above, which holds the payout.
+  const [reportedIds, setReportedIds] = useState(() => new Set());
+  const reportIssue = async (s) => {
+    const reason = window.prompt("Describe the issue (at least 10 characters) — an admin will review it:");
+    if (reason === null) return;
+    if (reason.trim().length < 10) { toast.error("Please add a bit more detail (10+ characters)."); return; }
+    try {
+      await api.post("/api/disputes", { sessionId: s.rawId, reason: reason.trim() });
+      setReportedIds((prev) => new Set([...prev, s.rawId]));
+      toast.success("Issue reported — an admin will review it.");
+    } catch (e) {
+      toast.error(e.message || "Couldn't report the issue.");
+    }
+  };
+
   const submitReview = async () => {
     try {
       await api.post(`/api/sessions/${reviewFor}/review`, { rating: reviewRating, body: reviewBody.trim() || null });
@@ -483,6 +499,15 @@ export const Sessions = () => {
                     )}
                     {s.type === "PROFESSIONAL" && disputedIds.has(s.rawId) && (
                       <MetaTag className="text-warning">Under review</MetaTag>
+                    )}
+                    {((role === "professional" && s.type === "PROFESSIONAL") || s.type === "STRANGER") && (
+                      reportedIds.has(s.rawId) ? (
+                        <MetaTag className="text-warning">Reported</MetaTag>
+                      ) : (
+                        <Button size="sm" variant="ghost" className="!text-danger hover:!bg-danger/10" onClick={() => reportIssue(s)}>
+                          Flag an issue
+                        </Button>
+                      )
                     )}
                   </div>
                   {/* Feedback the other participant left about ME — how the

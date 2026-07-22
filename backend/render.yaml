@@ -38,10 +38,20 @@ services:
         value: gemini
       - key: GEMINI_API_KEY          # your rotated key
         sync: false
-      # ── Storage (Cloudinary) ──
+      # ── Storage (Supabase Storage — all files) ──
+      # Reuses your Supabase project. Set these in the Render dashboard.
+      - key: SUPABASE_URL            # https://<project-ref>.supabase.co
+        sync: false
+      - key: SUPABASE_SERVICE_KEY    # service_role key (server-side only)
+        sync: false
+      - key: SUPABASE_PUBLIC_BUCKET  # PUBLIC bucket for avatars + resumes, e.g. interviewace-public
+        sync: false
+      - key: SUPABASE_BUCKET         # PRIVATE bucket for verification docs (default interviewace-verification)
+        sync: false
+      # Cloudinary is now an optional fallback — leave unset to use Supabase.
       - key: CLOUDINARY_URL          # cloudinary://<api_key>:<api_secret>@<cloud_name>
         sync: false
-      - key: FILES_PUBLIC_URL        # https://<service>.onrender.com/files
+      - key: FILES_PUBLIC_URL        # https://<service>.onrender.com/files (local-disk fallback only)
         sync: false
       # ── Payments (optional — omit for mock mode) ──
       - key: RAZORPAY_KEY_ID

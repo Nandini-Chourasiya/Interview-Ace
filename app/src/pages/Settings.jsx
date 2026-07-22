@@ -131,6 +131,7 @@ export const Settings = () => {
 
   // ── Billing: payment history (developer) / earnings (professional) ─────────
   const [payments, setPayments] = useState(null);
+  const [openPaymentId, setOpenPaymentId] = useState(null); // expanded payment row
   const [earnings, setEarnings] = useState(null);
   const [earningTxns, setEarningTxns] = useState(null);
   const [billingLoading, setBillingLoading] = useState(false);
@@ -583,8 +584,6 @@ export const Settings = () => {
                     {[
                       { l: "New session requests", eKey: "sessionRequestsEmail", pKey: "sessionRequestsPush" },
                       { l: "Session reminders (1h before)", eKey: "sessionRemindersEmail", pKey: "sessionRemindersPush" },
-                      { l: "AI report ready", eKey: "aiReportEmail", pKey: "aiReportPush" },
-                      { l: "Weekly summary", eKey: "weeklySummaryEmail", pKey: "weeklySummaryPush" },
                       { l: "Community replies to your posts", eKey: "communityRepliesEmail", pKey: "communityRepliesPush" },
                       { l: "Product updates", eKey: "productUpdatesEmail", pKey: "productUpdatesPush" },
                     ].map((row) => (
@@ -595,7 +594,6 @@ export const Settings = () => {
                       </li>
                     ))}
                   </ul>
-                  <p className="mt-4 eyebrow text-ink-4">"AI report ready" and "Weekly summary" have no automated sender wired up yet — your preference is saved but nothing triggers on those events yet.</p>
                 </>
               )}
             </Block>
@@ -724,18 +722,53 @@ export const Settings = () => {
                       <p className="py-8 text-center text-[13px] text-ink-3">No payments yet.</p>
                     ) : (
                       <ul className="divide-y divide-line">
-                        {payments.map((p) => (
-                          <li key={p.id} className="flex items-center justify-between gap-3 px-4 py-3">
-                            <div>
-                              <p className="text-[13px] text-ink">Session #{p.sessionId}</p>
-                              <p className="eyebrow text-ink-4">{fmtDate(p.createdAt)}</p>
-                            </div>
-                            <div className="text-right">
-                              <p className="text-[13px] font-medium text-ink">{fmtInr(p.amountPaise)}</p>
-                              <p className={cn("eyebrow", p.status === "SUCCESS" ? "text-success" : p.status === "FAILED" ? "text-danger" : "text-ink-4")}>{p.status}</p>
-                            </div>
-                          </li>
-                        ))}
+                        {payments.map((p) => {
+                          const open = openPaymentId === p.id;
+                          return (
+                            <li key={p.id}>
+                              <button
+                                type="button"
+                                onClick={() => setOpenPaymentId(open ? null : p.id)}
+                                aria-expanded={open}
+                                className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-bg-tinted/40"
+                              >
+                                <div className="min-w-0">
+                                  <p className="truncate text-[13px] text-ink">{p.payeeName ? `Paid ${p.payeeName}` : `Session #${p.sessionId}`}</p>
+                                  <p className="eyebrow text-ink-4">Session #{p.sessionId} · {fmtDate(p.createdAt)}</p>
+                                </div>
+                                <div className="flex shrink-0 items-center gap-2 text-right">
+                                  <div>
+                                    <p className="text-[13px] font-medium text-ink">{fmtInr(p.amountPaise)}</p>
+                                    <p className={cn("eyebrow", p.status === "SUCCESS" ? "text-success" : p.status === "FAILED" ? "text-danger" : "text-ink-4")}>{p.status}</p>
+                                  </div>
+                                  <svg className={cn("shrink-0 text-ink-4 transition-transform", open && "rotate-180")} width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M6 9l6 6 6-6" /></svg>
+                                </div>
+                              </button>
+                              {open && (
+                                <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 border-t border-line bg-bg-tinted/30 px-4 py-3 text-[12.5px]">
+                                  <dt className="text-ink-3">Paid to</dt>
+                                  <dd className="text-ink">{p.payeeName || "—"}</dd>
+                                  <dt className="text-ink-3">Session</dt>
+                                  <dd className="text-ink">#{p.sessionId}</dd>
+                                  <dt className="text-ink-3">Amount</dt>
+                                  <dd className="text-ink">{fmtInr(p.amountPaise)}</dd>
+                                  <dt className="text-ink-3">Status</dt>
+                                  <dd className={cn(p.status === "SUCCESS" ? "text-success" : p.status === "FAILED" ? "text-danger" : "text-ink")}>{p.status}</dd>
+                                  {p.razorpayPaymentId && (<>
+                                    <dt className="text-ink-3">Payment reference</dt>
+                                    <dd className="break-all font-mono text-ink">{p.razorpayPaymentId}</dd>
+                                  </>)}
+                                  {p.razorpayOrderId && (<>
+                                    <dt className="text-ink-3">Order ID</dt>
+                                    <dd className="break-all font-mono text-ink">{p.razorpayOrderId}</dd>
+                                  </>)}
+                                  <dt className="text-ink-3">Date</dt>
+                                  <dd className="text-ink">{fmtDate(p.createdAt)}</dd>
+                                </dl>
+                              )}
+                            </li>
+                          );
+                        })}
                       </ul>
                     )}
                   </div>

@@ -27,7 +27,7 @@ const SORTS = ["Top rated", "Price ↑", "Price ↓", "Most reviewed"];
 export const Professionals = () => {
   const [search, setSearch] = useState("");
   const [domains, setDomains] = useState([]);
-  const [minRating, setMinRating] = useState(0);
+  const [ratingRange, setRatingRange] = useState(null); // [min, max] bucket, or null for any
   const [sort, setSort] = useState("Top rated");
   const [pros, setPros] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -44,8 +44,11 @@ export const Professionals = () => {
       try {
         const params = new URLSearchParams();
         if (domains.length === 1) params.set("domain", domains[0]);
-        if (minRating > 0) params.set("minRating", String(minRating));
-        if (search.trim()) params.set("q", search.trim());
+        // Rating is now a bucket (e.g. 3–4); send its lower bound as the
+        // server-side pre-filter and apply the precise range client-side.
+        if (ratingRange) params.set("minRating", String(ratingRange[0]));
+        // Name/skill search runs client-side (see `filtered`) so skills are
+        // searchable too — the backend `q` only matches names.
         params.set("size", "50");
         const res = await api.get(`/api/professionals?${params}`);
         if (cancelled) return;
@@ -79,7 +82,7 @@ export const Professionals = () => {
       }
     }, 250);
     return () => { cancelled = true; clearTimeout(t); };
-  }, [search, domains, minRating, reloadKey]);
+  }, [domains, ratingRange, reloadKey]);
 
   // Live presence: the backend broadcasts { userId, online } whenever a
   // professional connects or disconnects. Reflect it immediately so "Online
@@ -96,11 +99,23 @@ export const Professionals = () => {
   }, []);
 
   const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
     let list = pros.filter((p) => {
       // Multiple selected domains can't be sent server-side (single param) —
       // apply them client-side so 2+ chips still narrow the results.
       if (domains.length > 1 && !domains.includes(p.domain)) return false;
-      if (p.rating < minRating) return false;
+      // Rating buckets are [lo, hi) — but the top bucket includes a perfect 5.0.
+      if (ratingRange) {
+        const [lo, hi] = ratingRange;
+        const within = hi >= 5 ? p.rating >= lo && p.rating <= hi : p.rating >= lo && p.rating < hi;
+        if (!within) return false;
+      }
+      // Search matches the name OR any skill (the placeholder promises both).
+      if (q) {
+        const inName = p.name?.toLowerCase().includes(q);
+        const inSkill = p.skills.some((s) => s.toLowerCase().includes(q));
+        if (!inName && !inSkill) return false;
+      }
       return true;
     });
     if (sort === "Top rated") list.sort((a, b) => b.rating - a.rating);
@@ -108,9 +123,9 @@ export const Professionals = () => {
     if (sort === "Price ↓") list.sort((a, b) => b.rate - a.rate);
     if (sort === "Most reviewed") list.sort((a, b) => b.reviews - a.reviews);
     return list;
-  }, [pros, domains, minRating, sort]);
+  }, [pros, domains, ratingRange, sort, search]);
 
-  const hasFilters = domains.length > 0 || minRating > 0 || search.trim().length > 0;
+  const hasFilters = domains.length > 0 || ratingRange != null || search.trim().length > 0;
 
   return (
     <AppShell role="developer" title="Browse professionals" subtitle="Book a mock interview with a registered professional.">
@@ -129,11 +144,14 @@ export const Professionals = () => {
           </div>
 
           <div>
-            <p className="eyebrow text-ink-3 mb-3">Minimum rating</p>
-            <div className="flex gap-1">
-              {[4, 4.5, 4.8, 4.9].map((r) => (
-                <Chip key={r} active={minRating === r} onClick={() => setMinRating(minRating === r ? 0 : r)} className="!text-[11.5px] !py-1">{r}+ ★</Chip>
-              ))}
+            <p className="eyebrow text-ink-3 mb-3">Rating</p>
+            <div className="flex flex-wrap gap-1">
+              {[[1, 2], [2, 3], [3, 4], [4, 5]].map(([lo, hi]) => {
+                const active = ratingRange?.[0] === lo && ratingRange?.[1] === hi;
+                return (
+                  <Chip key={lo} active={active} onClick={() => setRatingRange(active ? null : [lo, hi])} className="!text-[11.5px] !py-1">{lo}–{hi} ★</Chip>
+                );
+              })}
             </div>
           </div>
 
@@ -150,7 +168,7 @@ export const Professionals = () => {
           </div>
 
           {hasFilters && (
-            <button onClick={() => { setDomains([]); setMinRating(0); setSearch(""); }} className="eyebrow text-danger hover:underline">Clear all filters</button>
+            <button onClick={() => { setDomains([]); setRatingRange(null); setSearch(""); }} className="eyebrow text-danger hover:underline">Clear all filters</button>
           )}
         </aside>
 
@@ -198,7 +216,7 @@ export const Professionals = () => {
                 {hasFilters ? "Try removing a filter or broadening your search." : "Professionals appear here as soon as they register and complete their profile."}
               </p>
               {hasFilters && (
-                <Button size="sm" variant="outline" className="mt-5" onClick={() => { setDomains([]); setMinRating(0); setSearch(""); }}>
+                <Button size="sm" variant="outline" className="mt-5" onClick={() => { setDomains([]); setRatingRange(null); setSearch(""); }}>
                   Clear all filters
                 </Button>
               )}

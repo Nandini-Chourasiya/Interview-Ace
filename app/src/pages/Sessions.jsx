@@ -444,7 +444,10 @@ export const Sessions = () => {
                     </span>
                   )}
                   {s.kind === "session" && s.joinable && (
-                    <Link to={`/interview/room/${s.rawId}`} state={{ sessionId: s.rawId }}><Button size="sm">Join →</Button></Link>
+                    <Link
+                      to={s.sessionType === "AI" ? `/interview/ai/room/${s.rawId}` : `/interview/room/${s.rawId}`}
+                      state={{ sessionId: s.rawId }}
+                    ><Button size="sm">Join →</Button></Link>
                   )}
                   {s.kind === "session" && s.sessionType === "PROFESSIONAL" && s.status === "scheduled" && (
                     <Button size="sm" variant="ghost" className="!text-danger hover:!bg-danger/10"

@@ -61,7 +61,7 @@ interviewace:
     # @Value, which cannot resolve a YAML list — a list here silently falls
     # back to the localhost default and FRONTEND_URL never takes effect
     # (production CORS breaks with "Invalid CORS request").
-    allowed-origins: http://localhost:5173,http://127.0.0.1:5173,${FRONTEND_URL:https://interviewace.example.com}
+    allowed-origins: http://localhost:5173,http://127.0.0.1:5173,https://interview-ace-mauve.vercel.app,${FRONTEND_URL:https://interviewace.example.com}
   mail:
     # Sender identity for outbound email. SMTP itself is enabled by setting
     # SPRING_MAIL_HOST / SPRING_MAIL_PORT / SPRING_MAIL_USERNAME /

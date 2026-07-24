@@ -32,6 +32,12 @@ public class AiReportService {
     private static final Logger log = LoggerFactory.getLogger(AiReportService.class);
     private final ObjectMapper mapper = new ObjectMapper();
 
+    /** Flat XP for finishing an AI interview to its natural end. The interview score
+     *  drives the report/analytics only — it no longer affects XP. */
+    private static final int AI_COMPLETION_XP = 30;
+    /** AI sessions are sized at ~5 minutes per question (see AiInterviewerService.start). */
+    private static final int AI_MINUTES_PER_QUESTION = 5;
+
     private final SessionMessageRepository messages;
     private final AiReportRepository reports;
     private final AnthropicClient anthropic;
@@ -100,9 +106,21 @@ public class AiReportService {
 
         AiReport saved = persistReport(session.getId(), json, transcript);
 
-        // Award XP based on overall score: 50 base + (overall/2). e.g. 80→90 XP, 60→80 XP.
-        int xpReward = 50 + saved.getOverallScore() / 2;
-        xp.awardXp(session.getDeveloper().getId(), xpReward, "ai-interview:" + session.getDomain());
+        // XP is flat for genuinely completing the interview — the score is used
+        // for the report/analytics only, never for XP. Award only when the
+        // interview reached its natural end: every scheduled question asked AND
+        // answered. Ending early (fewer questions asked, or a trailing
+        // unanswered question) earns nothing, which removes the
+        // "answer one, bail, collect XP" farm.
+        long aiQuestions = transcript.stream().filter(m -> m.getSender() == MessageSender.AI).count();
+        long userAnswers = transcript.stream().filter(m -> m.getSender() == MessageSender.USER).count();
+        int expectedQuestions = (session.getDurationMin() != null && session.getDurationMin() > 0)
+            ? session.getDurationMin() / AI_MINUTES_PER_QUESTION : 0;
+        boolean completedNormally = aiQuestions > 0 && userAnswers >= aiQuestions
+            && (expectedQuestions == 0 || aiQuestions >= expectedQuestions);
+        if (completedNormally) {
+            xp.awardXp(session.getDeveloper().getId(), AI_COMPLETION_XP, "ai-interview:" + session.getDomain());
+        }
 
         return toResponse(saved);
     }

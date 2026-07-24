@@ -353,7 +353,7 @@ export const GDRooms = () => {
             {[
               { step: "01", title: "Join or create a room", desc: "Pick an open room or start a new one on any topic. Up to 10 people per room." },
               { step: "02", title: "Discuss for 20 minutes", desc: "Share opinions, respond to others, and make your points clearly — like a real GD round." },
-              { step: "03", title: "Earn XP", desc: "Complete the session to earn +80 XP. Future versions will include AI scoring on your communication." },
+              { step: "03", title: "Earn XP", desc: "Stay to the end to earn +50 XP (+25 if you leave early). Future versions will include AI scoring on your communication." },
             ].map((item) => (
               <div key={item.step} className="flex gap-4 rounded-xl bg-bg-tinted/40 p-4">
                 <span className="font-mono text-[20px] font-bold text-line shrink-0">{item.step}</span>

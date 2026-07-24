@@ -34,8 +34,10 @@ public class GdRoom {
     @Column(name = "duration_sec", nullable = false)
     private Integer durationSec = 1200;
 
+    // Full-participation reward shown on the room card. Mirrors GdTimerService's
+    // GD_FULL_XP; the actual award is computed there (full 50 / partial 25).
     @Column(name = "xp_reward", nullable = false)
-    private Integer xpReward = 80;
+    private Integer xpReward = 50;
 
     @Column(name = "host_id", nullable = false)
     private Long hostId;

@@ -29,6 +29,11 @@ public class GdTimerService {
 
     private static final Logger log = LoggerFactory.getLogger(GdTimerService.class);
 
+    /** Full reward: stayed in the room until the timer ended. */
+    private static final int GD_FULL_XP = 50;
+    /** Partial reward: actually joined, but left before the discussion ended. */
+    private static final int GD_PARTIAL_XP = 25;
+
     private final GdRoomRepository rooms;
     private final GdParticipantRepository participants;
     private final SimpMessagingTemplate broker;
@@ -59,29 +64,27 @@ public class GdTimerService {
             r.setEndedAt(now);
             rooms.save(r);
 
-            // Award XP to anyone still active in the room
+            // Full reward — anyone still in the room when the timer ended.
             List<GdParticipant> still = participants.findByRoomIdAndLeftAtIsNull(r.getId());
             for (GdParticipant p : still) {
-                p.setXpEarned(r.getXpReward());
+                p.setXpEarned(GD_FULL_XP);
                 p.setLeftAt(now);
                 participants.save(p);
-                xp.awardXp(p.getUserId(), r.getXpReward(), "gd:" + r.getCategory());
-                // Must not propagate: awardXp commits in its own REQUIRES_NEW
-                // transaction, so if a later notify() rolled back this outer
-                // transaction (room back to ACTIVE, leftAt back to null), the
-                // already-committed XP would be awarded AGAIN on the next
-                // 30-second sweep of the same "still expired" room.
-                try {
-                    notifications.notify(
-                        p.getUserId(),
-                        NotificationType.SESSION_COMPLETED,
-                        "GD discussion complete",
-                        "You earned +" + r.getXpReward() + " XP in: " + r.getTopic(),
-                        "/gd/rooms"
-                    );
-                } catch (Exception e) {
-                    log.warn("End-of-room notification for user {} (room {}) failed: {}",
-                        p.getUserId(), r.getId(), e.getMessage());
+                xp.awardXp(p.getUserId(), GD_FULL_XP, "gd:" + r.getCategory());
+                notifyGdComplete(p.getUserId(), r, GD_FULL_XP);
+            }
+            // Partial reward — participants who joined but left before the end.
+            // The still-present set above was just marked xpEarned=GD_FULL_XP, so
+            // the "unpaid" guard skips them here; every participant is therefore
+            // paid exactly once, and the ACTIVE→ENDED flip stops the next 30-second
+            // sweep from ever re-paying anyone in this room.
+            for (GdParticipant p : participants.findByRoomId(r.getId())) {
+                boolean unpaid = p.getXpEarned() == null || p.getXpEarned() == 0;
+                if (p.getLeftAt() != null && unpaid) {
+                    p.setXpEarned(GD_PARTIAL_XP);
+                    participants.save(p);
+                    xp.awardXp(p.getUserId(), GD_PARTIAL_XP, "gd:" + r.getCategory());
+                    notifyGdComplete(p.getUserId(), r, GD_PARTIAL_XP);
                 }
             }
             try {
@@ -93,6 +96,27 @@ public class GdTimerService {
 
             log.info("Ended GD room {} ('{}') — awarded XP to {} participants",
                 r.getId(), r.getTopic(), still.size());
+        }
+    }
+
+    /**
+     * Best-effort end-of-room notification. A failure here must NEVER propagate:
+     * awardXp already committed in its own REQUIRES_NEW transaction, so rolling
+     * back this outer transaction (room → ACTIVE, leftAt → null) would let the
+     * next 30-second sweep award the same XP again.
+     */
+    private void notifyGdComplete(Long userId, GdRoom r, int amount) {
+        try {
+            notifications.notify(
+                userId,
+                NotificationType.SESSION_COMPLETED,
+                "GD discussion complete",
+                "You earned +" + amount + " XP in: " + r.getTopic(),
+                "/gd/rooms"
+            );
+        } catch (Exception e) {
+            log.warn("End-of-room notification for user {} (room {}) failed: {}",
+                userId, r.getId(), e.getMessage());
         }
     }
 }

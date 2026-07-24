@@ -29,10 +29,19 @@ public class SessionService {
 
     /**
      * XP for finishing a peer (stranger) mock. Both participants interview each
-     * other, so both earn it. Calibrated against the other rewards:
-     * AI interview 50–100 (50 + score/2), GD 80, professional session 100.
+     * other, so both can earn it — but ONLY if they genuinely stayed for the
+     * session (see STRANGER_MIN_ATTENDANCE_PCT); a participant who leaves early
+     * earns nothing. Calibrated against the other rewards after the rebalance:
+     * AI interview 30 (flat, on completion), GD 50 full / 25 partial, professional 100.
      */
-    static final int STRANGER_XP = 60;
+    static final int STRANGER_XP = 30;
+
+    /**
+     * A peer-mock participant must have attended at least this percentage of the
+     * scheduled duration to earn STRANGER_XP. Mirrors the settlement system's
+     * attendance bar so "completed the session" means the same thing everywhere.
+     */
+    static final int STRANGER_MIN_ATTENDANCE_PCT = 80;
     /**
      * XP for finishing a booked session with a verified professional — the
      * highest-value session. Awarded to the developer only; the professional is
@@ -59,18 +68,21 @@ public class SessionService {
     private final XpService xp;
     private final com.interviewace.settlement.service.SettlementService settlements;
     private final com.interviewace.notification.NotificationService notifications;
+    private final com.interviewace.attendance.AttendanceService attendance;
 
     public SessionService(MockSessionRepository sessions, ProfessionalProfileRepository proProfiles,
                           com.interviewace.payment.PaymentRepository payments,
                           XpService xp,
                           com.interviewace.settlement.service.SettlementService settlements,
-                          com.interviewace.notification.NotificationService notifications) {
+                          com.interviewace.notification.NotificationService notifications,
+                          com.interviewace.attendance.AttendanceService attendance) {
         this.sessions = sessions;
         this.proProfiles = proProfiles;
         this.payments = payments;
         this.xp = xp;
         this.settlements = settlements;
         this.notifications = notifications;
+        this.attendance = attendance;
     }
 
     @Transactional(readOnly = true)
@@ -277,7 +289,8 @@ public class SessionService {
      * transition; a session that is already COMPLETED never reaches here, so XP
      * cannot be granted twice.
      *
-     *  - STRANGER      both peers interviewed each other → both earn STRANGER_XP
+     *  - STRANGER      each peer earns STRANGER_XP, but only if they attended at
+     *                  least STRANGER_MIN_ATTENDANCE_PCT of the scheduled duration
      *  - PROFESSIONAL  the developer earns PROFESSIONAL_XP (the pro is paid instead)
      *  - AI            deliberately excluded: AiReportService awards it when the
      *                  report is generated, so awarding here would double-count.
@@ -295,12 +308,21 @@ public class SessionService {
         final Long devId = s.getDeveloper() == null ? null : s.getDeveloper().getId();
         final Long oppId = s.getStrangerOpponent() == null ? null : s.getStrangerOpponent().getId();
         final String domain = s.getDomain() == null || s.getDomain().isBlank() ? "general" : s.getDomain();
+        // The peer-mock attendance gate is measured against the session end and
+        // its scheduled duration (both set before this runs).
+        final Instant endedAt = s.getEndedAt();
+        final int durationMin = s.getDurationMin() != null ? s.getDurationMin() : 45;
+        final long requiredSec = Math.round(durationMin * 60L * (STRANGER_MIN_ATTENDANCE_PCT / 100.0));
 
         Runnable award = () -> {
             try {
                 if (type == SessionType.STRANGER) {
-                    if (devId != null) xp.awardXp(devId, STRANGER_XP, "stranger:" + domain);
-                    if (oppId != null) xp.awardXp(oppId, STRANGER_XP, "stranger:" + domain);
+                    // Only participants who genuinely stayed for the session earn XP;
+                    // an early-leaver falls short of the attendance bar and gets nothing.
+                    if (devId != null && attendance.attendedSeconds(sessionId, devId, endedAt) >= requiredSec)
+                        xp.awardXp(devId, STRANGER_XP, "stranger:" + domain);
+                    if (oppId != null && attendance.attendedSeconds(sessionId, oppId, endedAt) >= requiredSec)
+                        xp.awardXp(oppId, STRANGER_XP, "stranger:" + domain);
                 } else {
                     if (devId != null) xp.awardXp(devId, PROFESSIONAL_XP, "pro-session:" + domain);
                 }

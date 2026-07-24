@@ -139,8 +139,12 @@ button:disabled,
 }
 
 /* ============ Cursor — disable on touch devices ============ */
+/* Hide only the custom-cursor visual on touch. Do NOT match [data-cursor]:
+   that attribute marks interactive elements (every <Button> sets
+   data-cursor="hover") for the cursor's hover detection — hiding it here made
+   ALL such buttons vanish on touch devices, e.g. the mobile nav Sign in /
+   Get started. The cursor dot/ring are hidden separately below. */
 @media (pointer: coarse) {
-  [data-cursor],
   .custom-cursor {
     display: none !important;
   }

@@ -24,12 +24,28 @@ public class EarnedBadge {
     @Column(name = "earned_at", nullable = false, updatable = false)
     private Instant earnedAt;
 
+    /** How many times the badge has been earned (>=1). One-time badges stay 1. */
+    @Column(name = "times_earned", nullable = false)
+    private int timesEarned = 1;
+
+    /**
+     * Streak badges only: cycles already credited toward the CURRENT streak run.
+     * Reset to 0 when the streak breaks, so the next run can earn the badge
+     * again. Unused (0) for non-streak badges.
+     */
+    @Column(name = "streak_run", nullable = false)
+    private int streakRun = 0;
+
     public EarnedBadge() {}
     public EarnedBadge(Long userId, Long badgeId) { this.userId = userId; this.badgeId = badgeId; }
 
     public Long getUserId() { return userId; }
     public Long getBadgeId() { return badgeId; }
     public Instant getEarnedAt() { return earnedAt; }
+    public int getTimesEarned() { return timesEarned; }
+    public void setTimesEarned(int timesEarned) { this.timesEarned = timesEarned; }
+    public int getStreakRun() { return streakRun; }
+    public void setStreakRun(int streakRun) { this.streakRun = streakRun; }
 
     public static class Key implements Serializable {
         private Long userId;

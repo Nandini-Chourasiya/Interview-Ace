@@ -37,7 +37,7 @@ const mapEntry = (e) => ({
 
 // Badge icons are stored server-side as identifiers ("rocket") — map them to
 // glyphs; rendering the raw identifier looked like placeholder text.
-const BADGE_ICONS = { rocket: "🚀", check: "✅", star: "⭐", target: "🎯", infinity: "♾️", diamond: "💎" };
+const BADGE_ICONS = { rocket: "🚀", fire: "🔥", gem: "💎", mic: "🎤", star: "⭐", trophy: "🏆", crown: "👑", medal: "🥇" };
 
 export const Leaderboard = () => {
   const [period, setPeriod] = useState("all");
@@ -269,15 +269,20 @@ export const Leaderboard = () => {
                   <ul className="mt-5 grid grid-cols-3 gap-3">
                     {BADGES.map((b, i) => (
                       <li
-                        key={b.name}
+                        key={b.slug || b.name}
                         className={cn(
                           "badge-pop group flex flex-col items-center gap-2 rounded-xl border p-3 text-center transition-all duration-300 hover:-translate-y-0.5",
                           b.earned ? "border-line-strong hover:border-ink/30" : "border-line border-dashed bg-bg-tinted opacity-50"
                         )}
                         style={{ animationDelay: `${i * 60}ms`, ...(b.earned ? { background: (b.color || "#d6f33d") + "14" } : {}) }}
-                        title={b.desc}
+                        title={b.timesEarned > 1 ? `${b.description} — earned ×${b.timesEarned}` : b.description}
                       >
-                        <span className="flex h-10 w-10 items-center justify-center rounded-full text-[20px] transition-transform duration-300 group-hover:scale-110" style={{ background: b.earned ? (b.color || "#d6f33d") + "4d" : "var(--bg-tinted)" }}>{BADGE_ICONS[b.icon] || "🏅"}</span>
+                        <span className="relative flex h-10 w-10 items-center justify-center rounded-full text-[20px] transition-transform duration-300 group-hover:scale-110" style={{ background: b.earned ? (b.color || "#d6f33d") + "4d" : "var(--bg-tinted)" }}>
+                          {BADGE_ICONS[b.icon] || "🏅"}
+                          {b.timesEarned > 1 && (
+                            <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-ink px-1 font-mono text-[9px] font-semibold leading-none text-bg">×{b.timesEarned}</span>
+                          )}
+                        </span>
                         <span className="eyebrow text-ink leading-tight text-center">{b.name}</span>
                       </li>
                     ))}

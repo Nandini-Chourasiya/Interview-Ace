@@ -12,10 +12,12 @@ public record BadgeDto(
     String icon,
     String color,
     boolean earned,
-    Instant earnedAt
+    Instant earnedAt,
+    boolean repeatable,
+    int timesEarned   // how many times earned (0 if not earned; >1 for repeatable badges)
 ) {
-    public static BadgeDto of(Badge b, boolean earned, Instant earnedAt) {
+    public static BadgeDto of(Badge b, boolean earned, Instant earnedAt, int timesEarned) {
         return new BadgeDto(b.getId(), b.getSlug(), b.getName(), b.getDescription(),
-            b.getIcon(), b.getColor(), earned, earnedAt);
+            b.getIcon(), b.getColor(), earned, earnedAt, b.isRepeatable(), timesEarned);
     }
 }

@@ -14,6 +14,7 @@ import com.interviewace.user.domain.Role;
 import com.interviewace.user.domain.User;
 import com.interviewace.user.dto.UserStatsDto;
 import com.interviewace.xp.EarnedBadgeRepository;
+import com.interviewace.xp.domain.EarnedBadge;
 import com.interviewace.xp.dto.LeaderboardEntryDto;
 import com.interviewace.xp.service.LeaderboardService;
 import com.interviewace.xp.service.XpService;
@@ -76,7 +77,11 @@ public class StatsService {
 
             int streak = p == null || p.getStreakDays() == null ? 0 : p.getStreakDays();
             int totalSessions = p == null || p.getTotalSessions() == null ? 0 : p.getTotalSessions();
-            int badges = earnedBadges.findByUserId(userId).size();
+            // Total earned achievements, counting repeatable badges by how many
+            // times they were earned (e.g. 30-Day Streak ×4 counts as 4), not
+            // just the number of distinct badge types.
+            int badges = earnedBadges.findByUserId(userId).stream()
+                .mapToInt(EarnedBadge::getTimesEarned).sum();
             LeaderboardEntryDto myRank = leaderboard.myEntry(userId, null);
             String domain = p == null ? null : p.getDomain();
 

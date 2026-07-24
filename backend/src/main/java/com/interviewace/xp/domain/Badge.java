@@ -28,6 +28,10 @@ public class Badge {
     @Column(length = 200)
     private String criteria;
 
+    /** Whether this badge can be earned more than once (streaks, 90%+ scores). */
+    @Column(name = "is_repeatable", nullable = false)
+    private boolean repeatable = false;
+
     public Long getId() { return id; }
     public String getSlug() { return slug; }
     public String getName() { return name; }
@@ -35,4 +39,5 @@ public class Badge {
     public String getIcon() { return icon; }
     public String getColor() { return color; }
     public String getCriteria() { return criteria; }
+    public boolean isRepeatable() { return repeatable; }
 }

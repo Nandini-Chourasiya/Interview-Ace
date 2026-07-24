@@ -29,6 +29,10 @@
 /* ============ Light theme (default) ============ */
 :root,
 :root[data-theme="light"] {
+  /* Opt out of browser force-dark (Chrome/Samsung) — the app owns its theming.
+     Without a declared color-scheme, force-dark recolors elements and hides the
+     mobile nav's Sign in / Get started buttons. Kept in sync with data-theme. */
+  color-scheme: light;
   --bg: #fafaf7;
   --bg-elevated: #ffffff;
   --bg-tinted: #f1f1ec;
@@ -44,6 +48,7 @@
 
 /* ============ Dark theme ============ */
 :root[data-theme="dark"] {
+  color-scheme: dark;
   --bg: #0a0a0a;
   --bg-elevated: #131313;
   --bg-tinted: #1a1a1a;

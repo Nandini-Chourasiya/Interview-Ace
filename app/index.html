@@ -4,6 +4,11 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#0a0a0a" />
+    <!-- Declare the app manages its own light/dark theming. Without this, mobile
+         browsers with "force dark" (Chrome Android, Samsung Internet) algorithmically
+         recolor the page and make var(--ink)-backed / transparent buttons blend into
+         the background (e.g. the mobile nav Sign in / Get started disappearing). -->
+    <meta name="color-scheme" content="light dark" />
 
     <!-- Security Headers (via meta — server-side headers preferred in production) -->
     <meta http-equiv="X-Content-Type-Options" content="nosniff" />

@@ -41,8 +41,14 @@ public class SessionService {
      */
     static final int PROFESSIONAL_XP = 100;
 
-    /** Minutes past scheduled start + duration during which joining is still allowed. */
-    public static final int JOIN_GRACE_MIN = 10;
+    /**
+     * Grace minutes added to a professional session's booked duration: the
+     * meeting stays active — joinable and not auto-ended — for exactly
+     * duration + JOIN_GRACE_MIN (e.g. 30→35, 45→50, 60→65). Single source of
+     * truth for the whole backend; the frontend mirrors it (Sessions.jsx,
+     * ProfessionalDashboard.jsx).
+     */
+    public static final int JOIN_GRACE_MIN = 5;
 
     /** Non-booked sessions (peer matches etc.) stuck in SCHEDULED are abandoned after this many minutes. */
     public static final int UNSTARTED_ABANDON_MIN = 5;

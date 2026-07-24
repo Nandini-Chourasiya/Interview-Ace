@@ -29,6 +29,10 @@ const initialsOf = (n) => {
 // Full date incl. year — omitting the year hid the corrupted-year booking bug.
 const fmtDate = (iso) => fmtDateTimeShort(iso);
 
+// Minutes a professional session stays joinable past scheduled start + booked
+// duration. Mirrors the backend SessionService.JOIN_GRACE_MIN — keep in sync.
+const JOIN_GRACE_MIN = 5;
+
 const TYPE_LABEL = { AI: "AI mock", STRANGER: "Peer mock", PROFESSIONAL: "1:1 session", GD: "Group discussion" };
 const STATUS_LABEL = {
   scheduled: "Scheduled",
@@ -97,7 +101,7 @@ export const Sessions = () => {
       //  - joining closes at start + duration + 10 min for BOTH participants
       const startMs = s.scheduledAt ? new Date(s.scheduledAt).getTime() : null;
       const payDeadlineMs = startMs != null ? startMs - 5 * 60 * 1000 : null;
-      const joinClosesMs = startMs != null ? startMs + ((s.durationMin || 45) + 10) * 60 * 1000 : null;
+      const joinClosesMs = startMs != null ? startMs + ((s.durationMin || 45) + JOIN_GRACE_MIN) * 60 * 1000 : null;
       const payWindowOpen = payDeadlineMs == null || Date.now() < payDeadlineMs;
       const joinWindowOpen = s.sessionType !== "PROFESSIONAL" || joinClosesMs == null || Date.now() < joinClosesMs;
       const unpaid = s.sessionType === "PROFESSIONAL" && iAmDev && s.paymentStatus === "PENDING";

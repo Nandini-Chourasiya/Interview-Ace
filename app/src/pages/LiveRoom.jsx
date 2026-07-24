@@ -72,6 +72,11 @@ export const LiveRoom = () => {
   const [remoteCamOn, setRemoteCamOn] = useState(true);
   const [remoteMicOn, setRemoteMicOn] = useState(true);
   const [needsTapToPlay, setNeedsTapToPlay] = useState(false); // autoplay blocked
+  // Screen share — PROFESSIONAL sessions only. `screenSharing` is our outgoing
+  // share; `remoteSharing` reflects the peer's (so the layout uses object-contain).
+  const [screenSharing, setScreenSharing] = useState(false);
+  const [remoteSharing, setRemoteSharing] = useState(false);
+  const screenStreamRef = useRef(null);
 
   const localStreamRef = useRef(null);
   const counterpartIdRef = useRef(null);
@@ -196,6 +201,7 @@ export const LiveRoom = () => {
         unsubSignal = await subscribe(`/user/queue/sessions/${sessionId}/signal`, (sig) => {
           if (sig?.type === "cam") { setRemoteCamOn(!!sig.payload?.on); return; }
           if (sig?.type === "mic") { setRemoteMicOn(!!sig.payload?.on); return; }
+          if (sig?.type === "screen") { setRemoteSharing(!!sig.payload?.on); return; }
           if (sig?.type === "bye") { handleRemoteLeft(); return; }
           if (sig?.type === "ready") {
             // The peer just finished subscribing (possibly after a slow
@@ -248,6 +254,7 @@ export const LiveRoom = () => {
       unsubChat?.(); unsubSignal?.(); unsubCode?.();
       meshRef.current?.closeAll();
       localStreamRef.current?.getTracks().forEach((t) => t.stop());
+      screenStreamRef.current?.getTracks().forEach((t) => t.stop());
     };
   }, [sessionId, user?.id]);
 
@@ -374,11 +381,14 @@ export const LiveRoom = () => {
   // re-attached when the <video> remounts (toggling camera or switching views),
   // otherwise the freshly-mounted element stays black.
   useEffect(() => {
-    if (localVideoRef.current && localStream && cam) {
-      localVideoRef.current.srcObject = localStream;
+    if (!localVideoRef.current) return;
+    // While screen-sharing the self-tile previews the screen; otherwise the camera.
+    const stream = screenSharing ? screenStreamRef.current : (cam ? localStream : null);
+    if (stream) {
+      localVideoRef.current.srcObject = stream;
       localVideoRef.current.play?.().catch(() => {});
     }
-  }, [localStream, cam, view]);
+  }, [localStream, cam, view, screenSharing]);
   useEffect(() => {
     // AUDIO plays through a dedicated, always-mounted <audio> element — the
     // <video> only exists while the peer's camera is on, so tying audio to
@@ -397,14 +407,14 @@ export const LiveRoom = () => {
       remoteVideoRef.current.play?.()
         .catch(() => setNeedsTapToPlay(true));
     }
-  }, [remoteStream, view, remoteCamOn]);
+  }, [remoteStream, view, remoteCamOn, remoteSharing]);
   // Code-view PiP tile (muted — the main grid element carries the audio).
   useEffect(() => {
     if (view === "code" && remotePipRef.current && remoteStream) {
       remotePipRef.current.srcObject = remoteStream;
       remotePipRef.current.play?.().catch(() => {});
     }
-  }, [remoteStream, view, remoteCamOn]);
+  }, [remoteStream, view, remoteCamOn, remoteSharing]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -502,6 +512,54 @@ export const LiveRoom = () => {
     const to = counterpartIdRef.current;
     if (!to || !sessionId) return;
     publish(`/app/sessions/${sessionId}/signal`, { type: "mic", toUserId: to, payload: { on } }).catch(() => {});
+  };
+  const sendScreenState = (on) => {
+    const to = counterpartIdRef.current;
+    if (!to || !sessionId) return;
+    publish(`/app/sessions/${sessionId}/signal`, { type: "screen", toUserId: to, payload: { on } }).catch(() => {});
+  };
+
+  // ── Screen share (PROFESSIONAL sessions only) ────────────────────────────────
+  // Swaps the outgoing video track (camera → screen) with replaceTrack, so the
+  // peer sees the screen instantly and the call is never renegotiated/dropped.
+  // Stopping restores the camera track. The browser's own picker chooses entire
+  // screen / window / tab.
+  const isProfessional = session?.sessionType === "PROFESSIONAL";
+
+  const stopScreenShare = async () => {
+    const screen = screenStreamRef.current;
+    screenStreamRef.current = null;
+    if (screen) screen.getTracks().forEach((t) => { try { t.stop(); } catch {} });
+    // Restore the camera track (null if the camera is off — sender just goes idle).
+    const camTrack = localStreamRef.current?.getVideoTracks()[0] || null;
+    await meshRef.current?.replaceOutgoingVideo(camTrack);
+    setScreenSharing(false);
+    sendScreenState(false);
+  };
+
+  const toggleScreenShare = async () => {
+    if (screenSharing) { await stopScreenShare(); return; }
+    if (!navigator.mediaDevices?.getDisplayMedia) {
+      toast.error("Screen sharing isn't supported in this browser.");
+      return;
+    }
+    try {
+      const screen = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+      const track = screen.getVideoTracks()[0];
+      if (!track) { screen.getTracks().forEach((t) => t.stop()); return; }
+      screenStreamRef.current = screen;
+      await meshRef.current?.replaceOutgoingVideo(track);
+      setScreenSharing(true);
+      sendScreenState(true);
+      // The user can stop sharing from the browser's own "Stop sharing" bar —
+      // restore the camera automatically when that happens.
+      track.addEventListener("ended", () => { stopScreenShare(); }, { once: true });
+    } catch (e) {
+      // Permission denied or the user dismissed the picker → stay on camera quietly.
+      if (e?.name !== "NotAllowedError" && e?.name !== "AbortError") {
+        toast.error("Couldn't start screen sharing.");
+      }
+    }
   };
 
   // Stranger sessions have no explicit "end interview" step — mark them
@@ -695,8 +753,8 @@ export const LiveRoom = () => {
                     stays audible with their camera off; the <video> is muted
                     so sound never plays doubled. */}
                 {remoteStream && <audio ref={remoteAudioRef} autoPlay />}
-                {remoteStream && remoteCamOn ? (
-                  <video ref={remoteVideoRef} autoPlay playsInline muted className="h-full w-full object-cover" />
+                {remoteStream && (remoteCamOn || remoteSharing) ? (
+                  <video ref={remoteVideoRef} autoPlay playsInline muted className={cn("h-full w-full", remoteSharing ? "object-contain bg-black" : "object-cover")} />
                 ) : (
                   <div className="absolute inset-0 flex flex-col items-center justify-center gap-3">
                     <div className="h-32 w-32 rounded-full bg-brand-lime flex items-center justify-center text-black font-mono text-[28px]">{counterpart.initials}</div>
@@ -709,6 +767,7 @@ export const LiveRoom = () => {
                 )}
                 <div className="absolute bottom-4 left-4 flex items-center gap-2 pill bg-black/60 backdrop-blur px-3 h-8 border border-white/10">
                   <span className="text-[12px]">{counterpart.name}</span>
+                  {remoteSharing && <span className="eyebrow text-brand-lime">· sharing screen</span>}
                 </div>
                 {!remoteMicOn && (
                   <div className="absolute right-4 top-4 flex items-center gap-1.5 rounded-full bg-danger px-3 py-1.5 text-white shadow-lg" title={`${counterpart.name} is muted`}>
@@ -736,15 +795,15 @@ export const LiveRoom = () => {
               </div>
               {/* Self */}
               <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#222] to-[#111] lg:h-[200px] lg:self-start">
-                {localStream && cam ? (
-                  <video ref={localVideoRef} autoPlay playsInline muted className="h-full w-full object-cover" />
+                {screenSharing || (localStream && cam) ? (
+                  <video ref={localVideoRef} autoPlay playsInline muted className={cn("h-full w-full", screenSharing ? "object-contain bg-black" : "object-cover")} />
                 ) : (
                   <div className="absolute inset-0 flex items-center justify-center">
                     <div className="h-20 w-20 rounded-full bg-brand-citrus flex items-center justify-center text-black font-mono text-[20px]">{myInitials}</div>
                   </div>
                 )}
                 <div className="absolute bottom-2 left-2 pill bg-black/60 backdrop-blur px-2 h-6 border border-white/10 flex items-center gap-1">
-                  <span className="text-[10px]">You</span>
+                  <span className="text-[10px]">You{screenSharing ? " · sharing" : ""}</span>
                   {!mic && <span className="text-danger" title="Muted"><MicOff /></span>}
                 </div>
               </div>
@@ -757,8 +816,8 @@ export const LiveRoom = () => {
                   A MediaStream can feed two <video> elements; audio still comes
                   from the (hidden) main grid element. */}
               <div className="absolute bottom-6 right-6 h-[120px] w-[180px] overflow-hidden rounded-xl border border-white/15 bg-[#161616] shadow-[0_20px_40px_-16px_rgba(0,0,0,0.6)]">
-                {remoteStream && remoteCamOn ? (
-                  <video ref={remotePipRef} autoPlay playsInline muted className="h-full w-full object-cover" />
+                {remoteStream && (remoteCamOn || remoteSharing) ? (
+                  <video ref={remotePipRef} autoPlay playsInline muted className={cn("h-full w-full", remoteSharing ? "object-contain bg-black" : "object-cover")} />
                 ) : (
                   <div className="flex h-full w-full items-center justify-center">
                     <div className="flex h-12 w-12 items-center justify-center rounded-full bg-brand-lime font-mono text-[13px] text-black">{counterpart.initials}</div>
@@ -839,6 +898,11 @@ export const LiveRoom = () => {
         <ToolBtn active={!cam} onClick={toggleCam} danger={!cam} label={acquiring ? "…" : cam ? "Stop video" : "Start video"}>
           {cam ? <CamOn /> : <CamOff />}
         </ToolBtn>
+        {isProfessional && (
+          <ToolBtn active={screenSharing} onClick={toggleScreenShare} label={screenSharing ? "Stop sharing" : "Share screen"}>
+            <ScreenShare />
+          </ToolBtn>
+        )}
         <ToolBtn label="Panel" onClick={() => setPanelOpen((v) => !v)}>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/></svg>
         </ToolBtn>
@@ -861,3 +925,4 @@ const MicOn = () => <svg width="16" height="16" viewBox="0 0 24 24" fill="none" 
 const MicOff = () => <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M1 1l22 22M9 9v3a3 3 0 005.12 2.12M15 9.34V4a3 3 0 00-5.94-.6M17 16.95A7 7 0 015 12v-2m14 0v2a7 7 0 01-.11 1.23M12 19v4M8 23h8"/></svg>;
 const CamOn = () => <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>;
 const CamOff = () => <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M16 16v1a2 2 0 01-2 2H3a2 2 0 01-2-2V7a2 2 0 012-2h2m5.66 0H14a2 2 0 012 2v3.34l1 1L23 7v10M1 1l22 22"/></svg>;
+const ScreenShare = () => <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4M12 7v6M9 10l3-3 3 3"/></svg>;

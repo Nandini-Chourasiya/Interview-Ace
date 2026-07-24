@@ -2,6 +2,7 @@ package com.interviewace.attendance;
 
 import com.interviewace.ai.MockSessionRepository;
 import com.interviewace.ai.domain.MockSession;
+import com.interviewace.ai.domain.SessionStatus;
 import com.interviewace.ai.domain.SessionType;
 import com.interviewace.attendance.domain.SessionAttendance;
 import com.interviewace.common.ApiException;
@@ -46,6 +47,7 @@ public class AttendanceService {
      */
     public void join(Long userId, Long sessionId) {
         MockSession s = loadParticipating(userId, sessionId);
+        Instant now = Instant.now();
         if (s.getSessionType() == SessionType.PROFESSIONAL) {
             boolean paid = payments.findBySessionId(sessionId)
                 .map(p -> p.getStatus() == PaymentStatus.SUCCESS)
@@ -54,9 +56,23 @@ public class AttendanceService {
                 throw new ApiException(org.springframework.http.HttpStatus.PAYMENT_REQUIRED,
                     "This session hasn't been paid for yet — complete the payment from My Sessions first");
             }
+            // Entering the room STARTS the session (SCHEDULED → IN_PROGRESS).
+            // Nothing else flips the status on join: the room client only sends
+            // attendance beacons and never calls PUT /sessions/{id}/start, so a
+            // genuinely-conducted session used to stay SCHEDULED. The stale
+            // sweeper then marked it ABANDONED ("expired — never started"),
+            // raised a wrongful 100% refund, and never created a settlement
+            // (the professional's earnings never updated). Flipping to
+            // IN_PROGRESS here lets the sweeper auto-complete it → settlement +
+            // XP, and keeps it joinable in Upcoming for the whole active window
+            // so either side can rejoin after a refresh / disconnect / leave.
+            if (s.getStatus() == SessionStatus.SCHEDULED) {
+                s.setStatus(SessionStatus.IN_PROGRESS);
+                s.setStartedAt(now);
+                sessions.save(s);
+            }
         }
         // Reuse a still-open interval (double join from a reconnecting client).
-        Instant now = Instant.now();
         attendance.findFirstBySessionIdAndUserIdAndLeftAtIsNullOrderByJoinedAtDesc(sessionId, userId)
             .ifPresentOrElse(
                 open -> { open.setLastSeenAt(now); attendance.save(open); },

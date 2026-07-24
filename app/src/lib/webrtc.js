@@ -235,6 +235,29 @@ export class PeerMesh {
     }
   }
 
+  /**
+   * Swap the OUTGOING video track on every peer connection via replaceTrack —
+   * used by screen share to switch camera↔screen and back with NO
+   * renegotiation, so the call is never interrupted. `track` may be a screen
+   * track, a camera track (to restore), or null (send nothing). The video
+   * transceiver always exists (added at connect time even when the camera was
+   * off), so the swap works whether or not a camera was ever on.
+   */
+  async replaceOutgoingVideo(track) {
+    for (const pc of this.peers.values()) {
+      const tr = pc.getTransceivers().find((t) =>
+        t.sender?.track?.kind === "video" || t.receiver?.track?.kind === "video");
+      const sender = tr?.sender || pc.getSenders().find((s) => s.track?.kind === "video");
+      if (!sender) continue;
+      try {
+        await sender.replaceTrack(track);
+        if (track && tr && tr.direction !== "sendrecv") tr.direction = "sendrecv";
+      } catch (e) {
+        console.warn("replaceOutgoingVideo failed", e);
+      }
+    }
+  }
+
   /* ─────────────── private ─────────────── */
 
   _desc(pc) {

@@ -15,6 +15,10 @@ import { useAuth } from "@/lib/auth";
 import { toast } from "@/components/ui/Toast";
 import { fmtDateTimeShort } from "@/lib/datetime";
 
+// Minutes a professional session stays joinable past scheduled start + booked
+// duration. Mirrors the backend SessionService.JOIN_GRACE_MIN — keep in sync.
+const JOIN_GRACE_MIN = 5;
+
 // ─── Verification panel ───────────────────────────────────────────────────────
 // The professional's live verification state: status, estimated review time,
 // per-document checklist, uploads and submission. Documents are private —
@@ -265,9 +269,9 @@ export const ProfessionalDashboard = () => {
     id: s.id, with: s.developerName, initials: (s.developerName || "??").split(/\s+/).map(p => p[0]).slice(0, 2).join("").toUpperCase(),
     color: "#d6f33d", domain: s.domain, duration: s.durationMin, status: s.status?.toLowerCase(),
     date: fmtDateTimeShort(s.scheduledAt),
-    // Join lives only while the session window is open: start + duration + 10 min.
+    // Join lives only while the session window is open: start + duration + grace.
     joinable: s.status === "IN_PROGRESS"
-      && (!s.scheduledAt || Date.now() < new Date(s.scheduledAt).getTime() + ((s.durationMin || 45) + 10) * 60 * 1000),
+      && (!s.scheduledAt || Date.now() < new Date(s.scheduledAt).getTime() + ((s.durationMin || 45) + JOIN_GRACE_MIN) * 60 * 1000),
   }));
 
   const [available, setAvailable] = useState(true);

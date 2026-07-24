@@ -62,6 +62,14 @@ public class SessionService {
     /** Non-booked sessions (peer matches etc.) stuck in SCHEDULED are abandoned after this many minutes. */
     public static final int UNSTARTED_ABANDON_MIN = 5;
 
+    /**
+     * A paid professional session cancelled at least this many minutes before
+     * its scheduled start is refunded 100%; cancelling later forfeits the
+     * payment. Single source of truth for the cancellation refund cutoff — it
+     * mirrors the booking Terms &amp; Conditions shown before payment.
+     */
+    public static final int CANCEL_REFUND_CUTOFF_MIN = 60;
+
     private final MockSessionRepository sessions;
     private final ProfessionalProfileRepository proProfiles;
     private final com.interviewace.payment.PaymentRepository payments;
@@ -156,10 +164,32 @@ public class SessionService {
         if (s.getStatus() != SessionStatus.SCHEDULED) {
             throw ApiException.badRequest("Only scheduled sessions can be cancelled — this one is " + s.getStatus());
         }
+        Instant now = Instant.now();
         s.setStatus(SessionStatus.CANCELLED);
-        s.setEndedAt(Instant.now());
+        s.setEndedAt(now);
         sessions.save(s);
-        settlements.onPaidSessionCancelled(sessionId, userId);
+
+        // Refund policy (matches the booking Terms & Conditions): a paid session
+        // cancelled at least CANCEL_REFUND_CUTOFF_MIN before its scheduled start
+        // gets a 100% refund; cancelling later forfeits the payment.
+        boolean refundEligible = s.getScheduledAt() == null
+            || !now.isAfter(s.getScheduledAt().minusSeconds(CANCEL_REFUND_CUTOFF_MIN * 60L));
+        if (refundEligible) {
+            settlements.onPaidSessionCancelled(sessionId, userId);
+        } else {
+            boolean paid = payments.findBySessionId(sessionId)
+                .map(p -> p.getStatus() == com.interviewace.payment.domain.PaymentStatus.SUCCESS)
+                .orElse(false);
+            Long devId = s.getDeveloper() == null ? null : s.getDeveloper().getId();
+            if (paid && devId != null) {
+                notifications.notify(devId,
+                    com.interviewace.notification.domain.NotificationType.BOOKING_REQUEST_CANCELLED,
+                    "Session cancelled — no refund",
+                    "Session #" + sessionId + " was cancelled less than 1 hour before its start time, "
+                    + "so no refund is issued per the booking terms.",
+                    "/sessions");
+            }
+        }
         // Tell the other participant.
         Long otherId = null;
         if (s.getDeveloper() != null && s.getDeveloper().getId().equals(userId)) {
@@ -239,19 +269,23 @@ public class SessionService {
                     } else {
                         // Paid but nobody ever joined: once the join window closes
                         // (start + duration + grace) the meeting can never happen —
-                        // abandon immediately and refund the developer in full.
+                        // the session is EXPIRED. Per the booking Terms & Conditions,
+                        // an expired session (the candidate did not join within the
+                        // valid window) is NOT refunded. A professional no-show where
+                        // the developer DID join is handled separately by the
+                        // settlement path, which refunds the developer.
                         int durationMin = s.getDurationMin() != null ? s.getDurationMin() : 45;
                         Instant joinCloses = s.getScheduledAt().plusSeconds((durationMin + JOIN_GRACE_MIN) * 60L);
                         if (now.isAfter(joinCloses)) {
                             s.setStatus(SessionStatus.ABANDONED);
                             s.setEndedAt(now);
                             sessions.save(s);
-                            settlements.onPaidSessionCancelled(s.getId(), null);
                             if (devId != null) {
                                 notifications.notify(devId,
                                     com.interviewace.notification.domain.NotificationType.BOOKING_REQUEST_CANCELLED,
-                                    "Session expired — refund on the way",
-                                    "Nobody joined session #" + s.getId() + " before its time window ended, so it was closed. Your payment will be fully refunded.",
+                                    "Session expired",
+                                    "Session #" + s.getId() + " expired — it wasn't joined before its time window ended. "
+                                    + "Per the booking terms, no refund is available for expired sessions.",
                                     "/sessions");
                             }
                             if (proId != null) {

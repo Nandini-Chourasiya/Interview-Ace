@@ -9,6 +9,7 @@ import { useRole } from "@/hooks/useRole";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { toast } from "@/components/ui/Toast";
+import { TermsDialog } from "@/components/booking/TermsDialog";
 import { fmtDateTimeShort } from "@/lib/datetime";
 
 const TABS = ["Upcoming", "Past", "Cancelled"];
@@ -272,7 +273,13 @@ export const Sessions = () => {
   };
 
   const [payingId, setPayingId] = useState(null);
-  const pay = async (s) => {
+  const [termsFor, setTermsFor] = useState(null); // session awaiting T&C acceptance
+
+  // Clicking Pay opens the Terms & Conditions gate first — payment only proceeds
+  // after the user accepts.
+  const pay = (s) => setTermsFor(s);
+
+  const doPay = async (s) => {
     setPayingId(s.rawId);
     try {
       const { payForSession } = await import("@/lib/payment");
@@ -287,11 +294,17 @@ export const Sessions = () => {
     }
   };
 
-  // Cancel a scheduled (professional) session. Paid sessions trigger a 100%
-  // refund flow on the backend, so make the consequence explicit first.
+  const acceptTermsAndPay = async () => {
+    const s = termsFor;
+    setTermsFor(null);
+    if (s) await doPay(s);
+  };
+
+  // Cancel a scheduled (professional) session. Refund follows the booking terms:
+  // 100% only if cancelled at least 1 hour before the start; later = no refund.
   const [cancellingId, setCancellingId] = useState(null);
   const cancelSession = async (s) => {
-    if (!window.confirm("Cancel this session? If it's already paid, a full refund will be processed.")) return;
+    if (!window.confirm("Cancel this session? A 100% refund applies only if you cancel at least 1 hour before the start time — later cancellations are non-refundable.")) return;
     setCancellingId(s.rawId);
     try {
       await api.put(`/api/sessions/${s.rawId}/cancel`);
@@ -596,6 +609,13 @@ export const Sessions = () => {
           </div>
         </div>
       )}
+
+      <TermsDialog
+        open={!!termsFor}
+        submitting={!!termsFor && payingId === termsFor.rawId}
+        onCancel={() => setTermsFor(null)}
+        onAccept={acceptTermsAndPay}
+      />
     </AppShell>
   );
 };

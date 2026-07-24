@@ -178,9 +178,9 @@ class ProfessionalSessionLifecycleTest {
             "a no-show earns nothing");
     }
 
-    // ── 4. Nobody joined before the window closed → genuine abandon + refund ─
+    // ── 4. Nobody joined before the window closed → expired, NO refund ───────
     @Test
-    void nobodyJoined_pastWindow_isAbandonedAndRefunded() {
+    void nobodyJoined_pastWindow_isAbandonedWithoutRefund() {
         User dev = addUser("l4-dev@test.local", Role.DEVELOPER);
         User pro = addUser("l4-pro@test.local", Role.PROFESSIONAL);
         Instant now = Instant.now();
@@ -193,9 +193,63 @@ class ProfessionalSessionLifecycleTest {
 
         MockSession after = sessions.findById(s.getId()).orElseThrow();
         assertEquals(SessionStatus.ABANDONED, after.getStatus(),
-            "a session nobody joined is genuinely abandoned");
+            "a session nobody joined is abandoned (expired)");
         Payment p = payments.findBySessionId(s.getId()).orElseThrow();
-        assertEquals(PaymentStatus.REFUND_PENDING, p.getStatus(),
-            "an abandoned paid session must refund the developer");
+        assertEquals(PaymentStatus.SUCCESS, p.getStatus(),
+            "an expired session (candidate never joined) is NOT refunded per the booking terms");
+    }
+
+    // ── 5. Cancellation ≥ 1 hour before start → 100% refund ──────────────────
+    @Test
+    void cancel_atLeastOneHourBeforeStart_refundsInFull() {
+        User dev = addUser("l5-dev@test.local", Role.DEVELOPER);
+        User pro = addUser("l5-pro@test.local", Role.PROFESSIONAL);
+        Instant scheduled = Instant.now().plus(2, ChronoUnit.HOURS); // well over 1h away
+        MockSession s = proSession(dev, pro, SessionStatus.SCHEDULED, scheduled, null);
+        paySuccess(s, dev, pro);
+
+        sessionService.cancel(dev.getId(), s.getId());
+
+        assertEquals(SessionStatus.CANCELLED, sessions.findById(s.getId()).orElseThrow().getStatus());
+        assertEquals(PaymentStatus.REFUND_PENDING, payments.findBySessionId(s.getId()).orElseThrow().getStatus(),
+            "cancelling at least 1 hour before start refunds in full");
+    }
+
+    // ── 6. Cancellation < 1 hour before start → no refund ────────────────────
+    @Test
+    void cancel_lessThanOneHourBeforeStart_forfeitsPayment() {
+        User dev = addUser("l6-dev@test.local", Role.DEVELOPER);
+        User pro = addUser("l6-pro@test.local", Role.PROFESSIONAL);
+        Instant scheduled = Instant.now().plus(30, ChronoUnit.MINUTES); // under 1h away
+        MockSession s = proSession(dev, pro, SessionStatus.SCHEDULED, scheduled, null);
+        paySuccess(s, dev, pro);
+
+        sessionService.cancel(dev.getId(), s.getId());
+
+        assertEquals(SessionStatus.CANCELLED, sessions.findById(s.getId()).orElseThrow().getStatus());
+        assertEquals(PaymentStatus.SUCCESS, payments.findBySessionId(s.getId()).orElseThrow().getStatus(),
+            "cancelling less than 1 hour before start forfeits the payment (no refund)");
+    }
+
+    // ── 7. Developer no-show but professional attended → no refund, pro payable
+    @Test
+    void developerNoShow_professionalAttended_noRefund_professionalPayable() {
+        User dev = addUser("l7-dev@test.local", Role.DEVELOPER);
+        User pro = addUser("l7-pro@test.local", Role.PROFESSIONAL);
+        Instant now = Instant.now();
+        Instant started = now.minus(DURATION + SessionService.JOIN_GRACE_MIN + 5, ChronoUnit.MINUTES);
+        MockSession s = proSession(dev, pro, SessionStatus.IN_PROGRESS, started, started);
+        paySuccess(s, dev, pro);
+        // Only the professional attended; the developer never joined.
+        attended(s, pro, started, started.plus(DURATION, ChronoUnit.MINUTES));
+
+        sessionService.endStaleSessions();
+
+        Settlement st = settlements.findBySessionId(s.getId()).orElseThrow();
+        assertNotEquals(SettlementStatus.NOT_ELIGIBLE, st.getStatus(),
+            "developer no-show is not a professional no-show — no refund is due");
+        Payment p = payments.findBySessionId(s.getId()).orElseThrow();
+        assertEquals(PaymentStatus.SUCCESS, p.getStatus(),
+            "a developer no-show forfeits the payment — no refund");
     }
 }

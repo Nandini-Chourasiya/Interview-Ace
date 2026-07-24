@@ -14,4 +14,10 @@ public class LoggingMailer implements Mailer {
     public void send(String to, String subject, String body) {
         log.info("MAIL (not sent — no SMTP configured)\n  to: {}\n  subject: {}\n  body: {}", to, subject, body);
     }
+
+    @Override
+    public void sendHtml(String to, String subject, String htmlBody) {
+        log.info("HTML MAIL (not sent — no SMTP configured)\n  to: {}\n  subject: {}\n  ({} chars of HTML)",
+            to, subject, htmlBody == null ? 0 : htmlBody.length());
+    }
 }

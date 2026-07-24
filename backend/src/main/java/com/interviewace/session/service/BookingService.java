@@ -18,6 +18,7 @@ import com.interviewace.user.UserRepository;
 import com.interviewace.user.domain.ProfessionalProfile;
 import com.interviewace.user.domain.Role;
 import com.interviewace.user.domain.User;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -42,6 +43,10 @@ public class BookingService {
     private final com.interviewace.common.mail.Mailer mailer;
     private final com.interviewace.user.service.AvailabilityService availability;
     private final SecureRandom random = new SecureRandom();
+
+    /** Absolute frontend base URL for the Join link in the confirmation email. */
+    @Value("${interviewace.frontend-url:}")
+    private String frontendUrl;
 
     public BookingService(SessionRequestRepository requests,
                           MockSessionRepository sessions,
@@ -186,13 +191,19 @@ public class BookingService {
                 "Hi " + d.getName() + ". " + pro.getName() + " accepted your booking. "
                 + "It's scheduled for " + when + " (" + req.getDurationMin() + " min). "
                 + "You can join from My Sessions when it starts.");
-            // The professional gets a confirmation of the scheduled session too.
+            // The professional gets a confirmation of the scheduled session too,
+            // now including a direct Join Interview link.
+            String joinLine = (frontendUrl == null || frontendUrl.isBlank())
+                ? "You can join from My Sessions when it starts."
+                : "Join here when it starts: " + frontendUrl + "/interview/room/" + s.getId();
             mailer.send(pro.getEmail(),
                 "Session scheduled with " + d.getName(),
                 "Hi " + pro.getName() + ". Your " + req.getDurationMin() + "-min "
                 + req.getDomain() + " session with " + d.getName()
-                + " is scheduled for " + when + ". "
-                + "You can join from My Sessions when it starts.");
+                + " is scheduled for " + when + " (" + s.getMode() + ").\n"
+                + "Candidate: " + d.getName() + " · Domain: " + req.getDomain()
+                + " · Duration: " + req.getDurationMin() + " min\n"
+                + joinLine);
         });
         return toSummary(req);
     }

@@ -4,6 +4,7 @@ import com.interviewace.ai.MockSessionRepository;
 import com.interviewace.ai.domain.MockSession;
 import com.interviewace.ai.domain.SessionType;
 import com.interviewace.common.ApiException;
+import com.interviewace.common.mail.EmailTemplates;
 import com.interviewace.common.mail.Mailer;
 import com.interviewace.notification.NotificationService;
 import com.interviewace.notification.domain.NotificationType;
@@ -20,6 +21,7 @@ import com.interviewace.user.UserRepository;
 import com.interviewace.user.domain.ProfessionalProfile;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -40,6 +42,10 @@ public class PaymentService {
 
     /** Minutes before the scheduled start when the payment window closes. */
     public static final int PAY_DEADLINE_MIN = 5;
+
+    /** Absolute frontend base URL for links in emails (join / My Sessions). */
+    @Value("${interviewace.frontend-url:}")
+    private String frontendUrl;
 
     private final PaymentRepository payments;
     private final MockSessionRepository sessions;
@@ -153,28 +159,25 @@ public class PaymentService {
             payments.save(p);
             throw ApiException.badRequest("Invalid payment signature");
         }
+        // Side-effects (notification + emails) fire only on the FIRST transition
+        // into SUCCESS — a repeated verify (double-tap, retry) must not re-notify
+        // or re-email. Mirrors the webhook's firstCapture guard.
+        boolean firstSuccess = p.getStatus() != PaymentStatus.SUCCESS;
         p.setRazorpayPaymentId(req.razorpayPaymentId());
         p.setRazorpaySignature(req.razorpaySignature());
         p.setStatus(PaymentStatus.SUCCESS);
         Payment saved = payments.save(p);
-        notifications.notify(
-            saved.getPayeeId(),
-            NotificationType.PAYMENT_RECEIVED,
-            "Payment received",
-            "₹" + (saved.getAmountPaise() / 100) + " for session #" + saved.getSessionId(),
-            "/earnings"
-        );
-        users.findById(saved.getPayerId()).ifPresent(payer -> mailer.send(
-            payer.getEmail(),
-            "Payment confirmation — InterviewAce",
-            "Hi " + payer.getName() + ",\n\n"
-                + "We received your payment of ₹" + (saved.getAmountPaise() / 100)
-                + " for session #" + saved.getSessionId() + ".\n"
-                + "Payment reference: " + saved.getRazorpayPaymentId() + "\n\n"
-                + "You can view your billing history any time from Settings → Billing.\n\n"
-                + "— InterviewAce"
-        ));
-        sendPayeePaymentEmail(saved);
+        if (firstSuccess) {
+            notifications.notify(
+                saved.getPayeeId(),
+                NotificationType.PAYMENT_RECEIVED,
+                "Payment received",
+                "₹" + (saved.getAmountPaise() / 100) + " for session #" + saved.getSessionId(),
+                "/earnings"
+            );
+            sendBookingConfirmation(saved); // HTML confirmation → candidate (includes payment details)
+            sendPayeePaymentEmail(saved);   // notify the professional
+        }
         return PaymentDto.from(saved);
     }
 
@@ -202,17 +205,8 @@ public class PaymentService {
                 p.setRazorpayPaymentId(paymentId);
                 payments.save(p);
                 if (firstCapture) {
-                    Payment captured = p;
-                    users.findById(captured.getPayerId()).ifPresent(payer -> mailer.send(
-                        payer.getEmail(),
-                        "Payment confirmation — InterviewAce",
-                        "Hi " + payer.getName() + ",\n\n"
-                            + "We received your payment of ₹" + (captured.getAmountPaise() / 100)
-                            + " for session #" + captured.getSessionId() + ".\n"
-                            + "Payment reference: " + captured.getRazorpayPaymentId() + "\n\n"
-                            + "— InterviewAce"
-                    ));
-                    sendPayeePaymentEmail(captured);
+                    sendBookingConfirmation(p); // HTML confirmation → candidate
+                    sendPayeePaymentEmail(p);   // notify the professional
                 }
                 // A late capture (session already over when the money arrived)
                 // must not orphan the funds — reconcile now.
@@ -244,17 +238,53 @@ public class PaymentService {
         if (s == null || s.getSessionType() != SessionType.PROFESSIONAL) return;
         switch (s.getStatus()) {
             case COMPLETED -> settlementService.onProfessionalSessionCompleted(s.getId());
-            case CANCELLED, ABANDONED -> {
-                p.setStatus(PaymentStatus.REFUND_PENDING);
-                payments.save(p);
-                notifications.notify(p.getPayerId(), NotificationType.SYSTEM,
-                    "Refund on the way",
-                    "Your payment for session #" + s.getId() + " was captured after the session was "
-                    + s.getStatus().name().toLowerCase() + " — a full refund is being processed.",
-                    "/sessions");
+            case CANCELLED -> {
+                // Late capture on a cancelled session: refund only if the cancellation
+                // was at least the refund cutoff before the scheduled start — same
+                // 1-hour rule as SessionService.cancel().
+                Instant cancelledAt = s.getEndedAt() != null ? s.getEndedAt() : Instant.now();
+                boolean refundEligible = s.getScheduledAt() == null || !cancelledAt.isAfter(
+                    s.getScheduledAt().minusSeconds(com.interviewace.session.service.SessionService.CANCEL_REFUND_CUTOFF_MIN * 60L));
+                if (refundEligible) {
+                    p.setStatus(PaymentStatus.REFUND_PENDING);
+                    payments.save(p);
+                    notifications.notify(p.getPayerId(), NotificationType.SYSTEM, "Refund on the way",
+                        "Your payment for cancelled session #" + s.getId() + " is being refunded.", "/sessions");
+                } else {
+                    notifications.notify(p.getPayerId(), NotificationType.SYSTEM, "Payment received",
+                        "Your payment for session #" + s.getId() + " was captured. It was cancelled less than 1 hour "
+                        + "before the start time, so no refund applies per the booking terms.", "/sessions");
+                }
+            }
+            case ABANDONED -> {
+                // Expired session (nobody joined within the join window) → no refund.
+                notifications.notify(p.getPayerId(), NotificationType.SYSTEM, "Session expired",
+                    "Your payment for session #" + s.getId() + " was captured, but the session expired — it wasn't "
+                    + "joined within the valid window, so no refund applies per the booking terms.", "/sessions");
             }
             default -> { /* session still upcoming/in progress — normal flow applies */ }
         }
+    }
+
+    /**
+     * HTML booking-confirmation email to the candidate once payment succeeds.
+     * Includes the payment confirmation, so it replaces the old plain-text
+     * "Payment confirmation" email. Never throws (mailer swallows failures).
+     */
+    private void sendBookingConfirmation(Payment p) {
+        if (p.getSessionId() == null) return;
+        MockSession s = sessions.findById(p.getSessionId()).orElse(null);
+        if (s == null || s.getDeveloper() == null) return;
+        var dev = s.getDeveloper();
+        var pro = s.getProfessional();
+        String joinUrl = (frontendUrl == null || frontendUrl.isBlank()) ? null : frontendUrl + "/sessions";
+        String html = EmailTemplates.bookingConfirmation(
+            dev.getName(),
+            pro == null ? "your interviewer" : pro.getName(),
+            s.getScheduledAt(), s.getDurationMin(), s.getDomain(),
+            s.getRequestId(), s.getId(),
+            p.getAmountPaise(), p.getRazorpayPaymentId(), joinUrl);
+        mailer.sendHtml(dev.getEmail(), "Your InterviewAce booking is confirmed", html);
     }
 
     /** Emails the professional that a developer's payment for their session landed. */

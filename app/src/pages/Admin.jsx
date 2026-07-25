@@ -10,12 +10,14 @@ import { cn } from "@/lib/cn";
 import { api, API_URL, ensureAccessToken } from "@/lib/api";
 import { toast } from "@/components/ui/Toast";
 import { useAuth } from "@/lib/auth";
+import { AdminPayments } from "@/components/admin/AdminPayments";
 
 const SECTIONS = [
   { id: "overview", label: "Overview" },
   { id: "users", label: "Users" },
   { id: "professionals", label: "Professionals" },
   { id: "settlements", label: "Settlements" },
+  { id: "payments", label: "Payments" },
   { id: "refunds", label: "Refunds" },
   { id: "disputes", label: "Disputes" },
   { id: "finance", label: "Finance" },
@@ -1275,6 +1277,8 @@ export const Admin = () => {
         )}
 
         {/* ── REFUNDS ───────────────────────────────────────────────────── */}
+        {section === "payments" && <AdminPayments />}
+
         {section === "refunds" && (
           <>
             <h1 className="display mt-8 text-[30px]">Refunds</h1>

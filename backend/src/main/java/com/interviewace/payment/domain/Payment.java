@@ -47,6 +47,14 @@ public class Payment {
     @Column(nullable = false, length = 20)
     private PaymentStatus status = PaymentStatus.PENDING;
 
+    /** Razorpay-reported method (upi/card/netbanking/wallet), captured on webhook. */
+    @Column(name = "payment_method", length = 40)
+    private String paymentMethod;
+
+    /** Exact time the payment first became SUCCESS (real completion time). */
+    @Column(name = "paid_at")
+    private Instant paidAt;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -74,6 +82,10 @@ public class Payment {
     public void setRazorpaySignature(String razorpaySignature) { this.razorpaySignature = razorpaySignature; }
     public PaymentStatus getStatus() { return status; }
     public void setStatus(PaymentStatus status) { this.status = status; }
+    public String getPaymentMethod() { return paymentMethod; }
+    public void setPaymentMethod(String paymentMethod) { this.paymentMethod = paymentMethod; }
+    public Instant getPaidAt() { return paidAt; }
+    public void setPaidAt(Instant paidAt) { this.paidAt = paidAt; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
 }

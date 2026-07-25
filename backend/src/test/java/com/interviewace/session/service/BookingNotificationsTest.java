@@ -132,6 +132,8 @@ class BookingNotificationsTest {
         paymentService.verify(dev.getId(), p.getId(), req); // repeat — must NOT re-email
 
         verify(mailer, times(1)).sendHtml(eq(dev.getEmail()), anyString(), anyString());
-        assertEquals(PaymentStatus.SUCCESS, payments.findById(p.getId()).orElseThrow().getStatus());
+        Payment done = payments.findById(p.getId()).orElseThrow();
+        assertEquals(PaymentStatus.SUCCESS, done.getStatus());
+        assertNotNull(done.getPaidAt(), "the exact success time (paid_at) must be captured on verify");
     }
 }

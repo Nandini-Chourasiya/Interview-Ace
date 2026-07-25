@@ -56,6 +56,12 @@ interviewace:
     access-ttl-minutes: 30
     refresh-ttl-days: 30
     issuer: interviewace
+  crypto:
+    # AES key for encrypting sensitive refund details (bank account numbers) at
+    # rest. Production MUST set a dedicated REFUND_ENCRYPTION_KEY; it falls back
+    # to the JWT secret only for local/dev convenience (a startup warning is
+    # logged when the dedicated key is absent).
+    key: ${REFUND_ENCRYPTION_KEY:${JWT_SECRET:dev-only-refund-key-override-in-production}}
   cors:
     # Comma-separated ON PURPOSE: CorsConfig/WebSocketConfig read this with
     # @Value, which cannot resolve a YAML list — a list here silently falls

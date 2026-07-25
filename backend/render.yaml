@@ -29,6 +29,8 @@ services:
       # ── Auth ──
       - key: JWT_SECRET
         generateValue: true          # Render generates a strong secret automatically
+      - key: REFUND_ENCRYPTION_KEY    # dedicated key for encrypting refund bank details at rest
+        generateValue: true          # separate from JWT_SECRET; Render auto-generates it
       - key: GOOGLE_CLIENT_ID
         sync: false
       - key: FRONTEND_URL            # https://<your-app>.vercel.app

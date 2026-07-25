@@ -19,11 +19,9 @@ import java.util.List;
 public class AdminRefundController {
 
     private final PaymentService payments;
-    private final com.interviewace.audit.AuditService audit;
 
-    public AdminRefundController(PaymentService payments, com.interviewace.audit.AuditService audit) {
+    public AdminRefundController(PaymentService payments) {
         this.payments = payments;
-        this.audit = audit;
     }
 
     @GetMapping
@@ -31,11 +29,10 @@ public class AdminRefundController {
         return payments.adminRefunds();
     }
 
-    /** Record that the manual refund transfer completed (REFUND_PENDING → REFUNDED). */
+    /** Record that the manual refund transfer completed (REFUND_PENDING → REFUNDED).
+     *  Audit + refund-history are written inside PaymentService.markRefunded. */
     @PutMapping("/{paymentId}/mark-refunded")
     public RefundDto markRefunded(@PathVariable Long paymentId) {
-        RefundDto dto = payments.markRefunded(paymentId);
-        audit.log("REFUND_COMPLETED", "payment", paymentId, dto.reference());
-        return dto;
+        return payments.markRefunded(paymentId);
     }
 }

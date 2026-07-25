@@ -12,6 +12,7 @@ import { useConfirm } from "@/components/ui/Modal";
 import { useAuth } from "@/lib/auth";
 import { api, ApiError } from "@/lib/api";
 import { passwordError } from "@/lib/password";
+import { RefundDetailsBlock } from "@/components/settings/RefundDetailsBlock";
 
 const SECTIONS = ["Profile", "Account", "Notifications", "Billing", "Danger zone"];
 
@@ -774,6 +775,8 @@ export const Settings = () => {
                   </div>
                 )}
               </Block>
+
+              <RefundDetailsBlock />
             </>
           )}
 

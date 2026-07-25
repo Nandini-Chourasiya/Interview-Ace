@@ -79,6 +79,7 @@ public class SettlementService {
     private final AttendanceService attendance;
     private final NotificationService notifications;
     private final EntityManager em;
+    private final com.interviewace.refund.RefundHistoryService refundHistory;
 
     private final BigDecimal commissionPct;      // env default; DB setting overrides
     private final int minAttendancePct;          // env default; DB setting overrides
@@ -92,6 +93,7 @@ public class SettlementService {
                              AttendanceService attendance,
                              NotificationService notifications,
                              EntityManager em,
+                             com.interviewace.refund.RefundHistoryService refundHistory,
                              @Value("${interviewace.payments.commission-percent:8.5}") BigDecimal commissionPct,
                              @Value("${interviewace.payments.min-attendance-percent:80}") int minAttendancePct,
                              com.interviewace.settings.PlatformSettingsService settings) {
@@ -103,6 +105,7 @@ public class SettlementService {
         this.attendance = attendance;
         this.notifications = notifications;
         this.em = em;
+        this.refundHistory = refundHistory;
         this.commissionPct = commissionPct;
         this.minAttendancePct = minAttendancePct;
         this.settings = settings;
@@ -176,6 +179,10 @@ public class SettlementService {
             st.setNote("Professional no-show — developer to be refunded 100%");
             payment.setStatus(PaymentStatus.REFUND_PENDING);
             payments.save(payment);
+            refundHistory.recordSystem(payment.getId(), devId, gross, "ORIGINAL",
+                payment.getRazorpayPaymentId(),
+                com.interviewace.refund.domain.RefundHistory.Status.INITIATED,
+                "Professional no-show — 100% refund");
             notify(devId, "Refund on the way",
                 "The professional didn't join your session — a full refund of ₹"
                 + rupees(gross) + " is being processed.");
@@ -216,6 +223,10 @@ public class SettlementService {
             .ifPresent(p -> {
                 p.setStatus(PaymentStatus.REFUND_PENDING);
                 payments.save(p);
+                refundHistory.recordSystem(p.getId(), p.getPayerId(), p.getAmountPaise(), "ORIGINAL",
+                    p.getRazorpayPaymentId(),
+                    com.interviewace.refund.domain.RefundHistory.Status.INITIATED,
+                    "Session cancelled at least 1 hour before start — 100% refund");
                 notify(p.getPayerId(), "Refund on the way",
                     "Session #" + sessionId + " was cancelled — a full refund of ₹"
                     + rupees(p.getAmountPaise()) + " is being processed.");

@@ -66,7 +66,8 @@ public class PaymentController {
             JsonNode payment = node.path("payload").path("payment").path("entity");
             String orderId = payment.path("order_id").asText("");
             String paymentId = payment.path("id").asText("");
-            payments.handleWebhook(event, orderId, paymentId);
+            String method = payment.path("method").asText(null); // upi/card/netbanking/wallet
+            payments.handleWebhook(event, orderId, paymentId, method);
             return ResponseEntity.ok().build();
         } catch (Exception e) {
             // A parse failure here means Razorpay's payload shape changed (or a

@@ -44,6 +44,27 @@ public class ProdConfigValidator implements InitializingBean {
                 "FATAL: RAZORPAY_WEBHOOK_SECRET is not set. Webhook signature verification "
                 + "would accept any non-blank signature. Refusing to start in prod.");
         }
+        // Mail degrades the same way payments do: with no SMTP host the only
+        // Mailer bean is LoggingMailer, which writes each message to the log
+        // instead of sending it. A blank host is just as bad — SmtpMailer's
+        // @ConditionalOnProperty still matches, and every send then fails inside
+        // the mailer's own catch block, which swallows by design.
+        String mailHost = env.getProperty("spring.mail.host");
+        if (mailHost == null || mailHost.isBlank()) {
+            throw new IllegalStateException(
+                "FATAL: SPRING_MAIL_HOST is not set. Without it the mailer falls back to "
+                + "LoggingMailer, which logs emails instead of sending them — registration "
+                + "codes, password resets and payment notices would all be silently "
+                + "discarded while the service reported itself healthy. Refusing to start in prod.");
+        }
+        String mailUser = env.getProperty("spring.mail.username");
+        if (mailUser == null || mailUser.isBlank()) {
+            // Valid for a relay that authenticates by IP, so this is a warning
+            // rather than a failure — but it is the wrong shape for every hosted
+            // SMTP provider, which would reject each message after boot.
+            log.warn("SPRING_MAIL_USERNAME is not set — valid only for a relay that "
+                + "authenticates by IP address. Hosted SMTP providers will reject every message.");
+        }
         if (!ai.useRealAi() && !ai.isAllowMock()) {
             log.warn("No AI provider key configured (GEMINI_API_KEY / ANTHROPIC_API_KEY): "
                 + "AI interviews will return 503 until one is set.");

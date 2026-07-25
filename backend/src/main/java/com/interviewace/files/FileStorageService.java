@@ -40,9 +40,37 @@ public class FileStorageService {
         return store("avatars", userId, file);
     }
 
+    /**
+     * Saves a résumé to PRIVATE storage and returns its locator — never a public
+     * URL. A résumé carries name, phone, employment history and often an
+     * address, so it gets the same treatment as a verification document rather
+     * than the public treatment given to avatars.
+     */
     public String saveResume(Long userId, MultipartFile file) {
         validate(file, RESUME_TYPES, MAX_RESUME_BYTES, "resume");
-        return store("resumes", userId, file);
+        return storePrivate(RESUME_DIR, userId, file, "resume");
+    }
+
+    /**
+     * Locates a résumé stored before private storage existed. Only the filename
+     * is carried over from the old public URL, which makes this independent of
+     * which backend wrote it (Supabase public, Cloudinary or local disk) — all
+     * three end their URL with {@code /resumes/<filename>}. The object itself is
+     * copied into private storage as an operational step; this resolves where to
+     * look for it.
+     *
+     * @return the private locator, or null if the URL is not a résumé URL
+     */
+    public String resolveLegacyResumePath(String legacyUrl) {
+        if (legacyUrl == null || legacyUrl.isBlank()) return null;
+        String marker = "/" + RESUME_DIR + "/";
+        int at = legacyUrl.lastIndexOf(marker);
+        if (at < 0) return null;
+        String fileName = legacyUrl.substring(at + marker.length());
+        // Reject anything that is not a bare filename — the value came from the
+        // database, but it originated as a URL and must not become a path.
+        if (fileName.isBlank() || fileName.contains("/") || fileName.contains("..")) return null;
+        return privateLocator(RESUME_DIR + "/" + fileName);
     }
 
     /* ── Private verification documents ──────────────────────────────────────
@@ -74,24 +102,41 @@ public class FileStorageService {
      */
     public String saveVerificationDocument(Long userId, MultipartFile file) {
         validate(file, VERIFICATION_TYPES, MAX_VERIFICATION_BYTES, "document");
+        return storePrivate("verification", userId, file, "document");
+    }
+
+    /** Subdirectory holding résumés in private storage. */
+    private static final String RESUME_DIR = "resumes";
+
+    /**
+     * Writes to private storage: the Supabase private bucket when configured,
+     * otherwise the local private root. Cloudinary is deliberately never used
+     * here — its URLs are public.
+     */
+    private String storePrivate(String subdir, Long userId, MultipartFile file, String label) {
         String ext = extensionOf(file.getOriginalFilename());
         String fileName = userId + "-" + UUID.randomUUID() + (ext.isEmpty() ? "" : "." + ext);
         if (supabase.isConfigured()) {
             try {
-                return SUPABASE_PREFIX + supabase.upload("verification/" + fileName,
+                return SUPABASE_PREFIX + supabase.upload(subdir + "/" + fileName,
                     file.getBytes(), file.getContentType());
             } catch (IOException e) {
-                throw new RuntimeException("Failed to read uploaded document", e);
+                throw new RuntimeException("Failed to read uploaded " + label, e);
             }
         }
         try {
-            Path dir = privateRoot().resolve("verification");
+            Path dir = privateRoot().resolve(subdir);
             Files.createDirectories(dir);
             Files.copy(file.getInputStream(), dir.resolve(fileName), StandardCopyOption.REPLACE_EXISTING);
-            return "verification/" + fileName;
+            return subdir + "/" + fileName;
         } catch (IOException e) {
-            throw new RuntimeException("Failed to store verification document", e);
+            throw new RuntimeException("Failed to store " + label, e);
         }
+    }
+
+    /** The locator a private object would have under the active backend. */
+    private String privateLocator(String objectPath) {
+        return supabase.isConfigured() ? SUPABASE_PREFIX + objectPath : objectPath;
     }
 
     /** Reads a private file previously saved by saveVerificationDocument. */

@@ -277,6 +277,17 @@ export const Admin = () => {
     }
   };
 
+  /** Opens any private file the API serves behind auth (résumés today). */
+  const viewPrivateFile = async (path, label) => {
+    try {
+      const url = await api.blobUrl(path);
+      window.open(url, "_blank", "noopener");
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (e) {
+      toast.error(e.message || `Couldn't open ${label}.`);
+    }
+  };
+
   const toggleSelect = (id) => setSelected((s) => {
     const n = new Set(s);
     if (n.has(id)) n.delete(id); else n.add(id);
@@ -845,7 +856,10 @@ export const Admin = () => {
                                 <>
                                   <p className="text-[12.5px] text-ink-2">XP {uDetail.xp ?? 0} · streak {uDetail.streakDays ?? 0}d · {uDetail.totalSessions ?? 0} sessions</p>
                                   {uDetail.domain && <p className="text-[12.5px] text-ink-2">Focus · {uDetail.domain}</p>}
-                                  {uDetail.resumeUrl && <a href={uDetail.resumeUrl} target="_blank" rel="noreferrer" className="eyebrow text-ink-3 hover:text-ink">Resume ↗</a>}
+                                  {uDetail.resumeUrl && (
+                                    <button type="button" onClick={() => viewPrivateFile(uDetail.resumeUrl, "resume")}
+                                      className="eyebrow text-ink-3 hover:text-ink">Resume ↗</button>
+                                  )}
                                 </>
                               )}
                               {uDetail.role === "PROFESSIONAL" && (

@@ -112,6 +112,23 @@ export const Settings = () => {
   const [resumeUrl, setResumeUrl] = useState(authUser?.developer?.resumeUrl || null);
   const [resumeUploading, setResumeUploading] = useState(false);
   const [showResume, setShowResume] = useState(false); // inline resume preview modal
+  // Résumés live in private storage, so the preview can't point an <iframe> at
+  // a URL — the bytes are fetched with auth and shown as a local blob: URL.
+  const [resumeBlobUrl, setResumeBlobUrl] = useState(null);
+
+  const openResume = async () => {
+    setShowResume(true);
+    if (resumeBlobUrl) return;
+    try {
+      setResumeBlobUrl(await api.blobUrl("/api/me/resume"));
+    } catch {
+      setShowResume(false);
+      toast.error("Couldn't open your resume. Try again.");
+    }
+  };
+
+  // Release the object URL when the page unmounts or the file is replaced.
+  useEffect(() => () => { if (resumeBlobUrl) URL.revokeObjectURL(resumeBlobUrl); }, [resumeBlobUrl]);
   const resumeInputRef = useRef(null);
 
   // ── Payout details (professional) — UPI or bank, verified by an admin ──────
@@ -228,6 +245,7 @@ export const Settings = () => {
     try {
       const res = await api.upload("/api/me/resume", f);
       setResumeUrl(res.resumeUrl);
+      setResumeBlobUrl(null); // force a re-fetch of the replaced file
       toast.success("Resume updated.");
     } catch {
       toast.error("Resume upload failed. Try again.");
@@ -466,7 +484,7 @@ export const Settings = () => {
                 <Block title="Resume" desc="AI reads this to tailor interviews to your background.">
                   <div className="flex items-center gap-4">
                     {resumeUrl ? (
-                      <button type="button" onClick={() => setShowResume(true)} className="flex flex-1 items-center gap-3 rounded-xl border border-line bg-bg px-4 py-3 text-left text-[13.5px] text-ink hover:border-line-strong transition-colors">
+                      <button type="button" onClick={openResume} className="flex flex-1 items-center gap-3 rounded-xl border border-line bg-bg px-4 py-3 text-left text-[13.5px] text-ink hover:border-line-strong transition-colors">
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><path d="M14 2v6h6"/></svg>
                         View current resume
                       </button>
@@ -819,7 +837,7 @@ export const Settings = () => {
       </div>
 
       {/* Resume preview — shown inline in a modal instead of downloading. */}
-      {showResume && resumeUrl && (
+      {showResume && resumeBlobUrl && (
         <div
           onClick={() => setShowResume(false)}
           className="modal-backdrop fixed inset-0 z-[9996] flex items-center justify-center bg-black/55 p-6"
@@ -831,13 +849,13 @@ export const Settings = () => {
             <div className="flex items-center justify-between border-b border-line px-5 py-3">
               <p className="text-[14px] font-medium text-ink">Your resume</p>
               <div className="flex items-center gap-2">
-                <a href={resumeUrl} target="_blank" rel="noreferrer" className="eyebrow text-ink-3 hover:text-ink transition-colors">Open in new tab ↗</a>
+                <a href={resumeBlobUrl} target="_blank" rel="noreferrer" className="eyebrow text-ink-3 hover:text-ink transition-colors">Open in new tab ↗</a>
                 <button onClick={() => setShowResume(false)} className="pill flex h-8 w-8 items-center justify-center border border-line hover:border-line-strong" aria-label="Close resume preview">
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M18 6L6 18M6 6l12 12"/></svg>
                 </button>
               </div>
             </div>
-            <iframe title="Resume preview" src={resumeUrl} className="w-full flex-1 bg-bg" />
+            <iframe title="Resume preview" src={resumeBlobUrl} className="w-full flex-1 bg-bg" />
           </div>
         </div>
       )}

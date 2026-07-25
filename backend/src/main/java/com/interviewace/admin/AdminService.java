@@ -195,7 +195,11 @@ public class AdminService {
             var dp = em.find(com.interviewace.user.domain.DeveloperProfile.class, id);
             if (dp != null) {
                 xp = dp.getXp(); streak = dp.getStreakDays(); totalSessions = dp.getTotalSessions();
-                resumeUrl = dp.getResumeUrl(); domain = dp.getDomain();
+                domain = dp.getDomain();
+                // Authenticated admin endpoint, never the stored public URL.
+                boolean hasResume = (dp.getResumePath() != null && !dp.getResumePath().isBlank())
+                                 || (dp.getResumeUrl() != null && !dp.getResumeUrl().isBlank());
+                resumeUrl = hasResume ? "/api/admin/users/" + id + "/resume" : null;
             }
         } else if (u.getRole() == Role.PROFESSIONAL) {
             ProfessionalProfile pp = proProfiles.findById(id).orElse(null);

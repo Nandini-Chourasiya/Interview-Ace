@@ -10,6 +10,7 @@ import com.interviewace.user.dto.UpdateProfileRequest;
 import com.interviewace.user.dto.UserStatsDto;
 import com.interviewace.user.service.AvailabilityService;
 import jakarta.validation.Valid;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
@@ -73,13 +74,32 @@ public class UserController {
         return Map.of("avatarUrl", url);
     }
 
+    /**
+     * Uploads a résumé to private storage. Returns the authenticated endpoint it
+     * can be read from — never a public object URL.
+     */
     @PostMapping(value = "/resume", consumes = "multipart/form-data")
     @PreAuthorize("hasRole('DEVELOPER')")
     public Map<String, String> uploadResume(@RequestParam("file") MultipartFile file) {
         Long uid = CurrentUser.id();
-        String url = files.saveResume(uid, file);
-        userService.updateResumeUrl(uid, url);
-        return Map.of("resumeUrl", url);
+        userService.updateResumePath(uid, files.saveResume(uid, file));
+        return Map.of("resumeUrl", "/api/me/resume");
+    }
+
+    /** Streams the caller's own résumé. Owner-only by construction. */
+    @GetMapping("/resume")
+    @PreAuthorize("hasRole('DEVELOPER')")
+    public ResponseEntity<byte[]> myResume() {
+        return resumeResponse(files.readPrivateFile(userService.resumeStoredPath(CurrentUser.id())));
+    }
+
+    /** Inline so the PDF renders in-browser; never cached, since it is private. */
+    private static ResponseEntity<byte[]> resumeResponse(byte[] bytes) {
+        return ResponseEntity.ok()
+            .header("Content-Disposition", "inline; filename=\"resume.pdf\"")
+            .header("Content-Type", "application/pdf")
+            .header("Cache-Control", "private, no-store")
+            .body(bytes);
     }
 
     @DeleteMapping("/avatar")

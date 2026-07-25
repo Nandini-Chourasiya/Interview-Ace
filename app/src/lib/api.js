@@ -203,4 +203,20 @@ export const api = {
     for (const [k, v] of Object.entries(extra)) fd.append(k, v);
     return doFetch(path, { method: "POST", body: fd });
   },
+  /**
+   * Fetches a private file and returns a local object URL for it. Needed
+   * wherever a file is shown in an <iframe>, <img> or new tab: those cannot
+   * send an Authorization header, so the bytes are fetched here and handed
+   * over as a blob: URL instead.
+   *
+   * The caller owns the returned URL and must URL.revokeObjectURL() it.
+   */
+  blobUrl: async (path) => {
+    const token = await ensureAccessToken();
+    const res = await fetch(`${API_URL}${path}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) throw new ApiError(res.status, `Couldn't load file (${res.status})`);
+    return URL.createObjectURL(await res.blob());
+  },
 };

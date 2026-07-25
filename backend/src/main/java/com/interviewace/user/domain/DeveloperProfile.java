@@ -48,8 +48,13 @@ public class DeveloperProfile extends BaseEntity {
     @Column(length = 10)
     private String cgpa;
 
+    /** Legacy public résumé URL. Superseded by {@link #resumePath}; kept for rollback. */
     @Column(name = "resume_url", length = 500)
     private String resumeUrl;
+
+    /** Locator in PRIVATE storage ("sb:resumes/…" or "resumes/…"). Never a public URL. */
+    @Column(name = "resume_path", length = 500)
+    private String resumePath;
 
     @Column(name = "linkedin_url", length = 300)
     private String linkedinUrl;
@@ -107,6 +112,8 @@ public class DeveloperProfile extends BaseEntity {
     public void setCgpa(String cgpa) { this.cgpa = cgpa; }
     public String getResumeUrl() { return resumeUrl; }
     public void setResumeUrl(String resumeUrl) { this.resumeUrl = resumeUrl; }
+    public String getResumePath() { return resumePath; }
+    public void setResumePath(String resumePath) { this.resumePath = resumePath; }
     public String getLinkedinUrl() { return linkedinUrl; }
     public void setLinkedinUrl(String linkedinUrl) { this.linkedinUrl = linkedinUrl; }
     public String getGithubUrl() { return githubUrl; }

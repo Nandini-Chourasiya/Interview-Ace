@@ -84,6 +84,19 @@ export const Profile = () => {
   const [stats, setStats] = useState(null); // real session counters for self
   const [tab, setTab] = useState(0);
 
+  // Résumés are served from private storage, so the link fetches the bytes with
+  // auth and opens them as a local blob instead of pointing at a public URL.
+  const openResume = async () => {
+    try {
+      const url = await api.blobUrl("/api/me/resume");
+      window.open(url, "_blank", "noopener");
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch {
+      const { toast } = await import("@/components/ui/Toast");
+      toast.error("Couldn't open the resume.");
+    }
+  };
+
   useEffect(() => {
     if (!isMe) return;
     let cancelled = false;
@@ -296,7 +309,6 @@ export const Profile = () => {
                           { label: "LinkedIn", url: p.linkedinUrl },
                           { label: "GitHub", url: p.githubUrl },
                           { label: "Portfolio", url: p.portfolioUrl },
-                          { label: "Resume", url: p.resumeUrl },
                         ].filter((l) => l.url).map((l) => (
                           <a key={l.label} href={l.url} target="_blank" rel="noopener noreferrer"
                             className="pill inline-flex items-center gap-2 border border-line bg-bg-elevated px-4 py-2 text-[13px] text-ink-2 hover:border-ink-3 hover:text-ink transition-colors">
@@ -304,6 +316,15 @@ export const Profile = () => {
                             <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M7 17L17 7M7 7h10v10"/></svg>
                           </a>
                         ))}
+                        {/* Résumés are private — fetched with auth, then opened
+                            as a local blob rather than linked directly. */}
+                        {p.resumeUrl && (
+                          <button type="button" onClick={openResume}
+                            className="pill inline-flex items-center gap-2 border border-line bg-bg-elevated px-4 py-2 text-[13px] text-ink-2 hover:border-ink-3 hover:text-ink transition-colors">
+                            Resume
+                            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M7 17L17 7M7 7h10v10"/></svg>
+                          </button>
+                        )}
                       </div>
                     </div>
                   )}

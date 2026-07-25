@@ -6,14 +6,24 @@ services:
   - type: web
     name: interviewace-backend
     runtime: docker
-    plan: free                       # change to "starter" for always-on + stable WebSockets
+    # Always-on is REQUIRED, not a performance preference. On the free tier the
+    # service idles out, and a sleeping process runs no @Scheduled work: the
+    # 10-minute interview reminder never fires (its query window passes while
+    # the process is down and is never revisited), GD rooms are not expired,
+    # and arriving users pay a full cold start on a booked, paid session.
+    plan: starter
     region: singapore
     rootDir: backend
     dockerfilePath: ./Dockerfile     # relative to rootDir (backend/)
     dockerContext: .                 # build context = backend/ (where pom.xml + src live)
     healthCheckPath: /actuator/health/liveness
-    # NOTE: keep this a single instance only (free tier already is). In-memory
-    # matchmaking, chat history, STOMP broker and rate limiter break if scaled.
+    # Single instance is a correctness requirement, not a capacity choice:
+    # matchmaking, chat history, the STOMP broker and the rate limiter all hold
+    # in-memory state, and the three @Scheduled jobs would double-fire if a
+    # second instance ran. The free tier enforced this implicitly; starter does
+    # not, so it is pinned here. Do not raise it — here or in the dashboard —
+    # until that in-memory state moves to a shared store.
+    numInstances: 1
     envVars:
       - key: SPRING_PROFILES_ACTIVE
         value: prod
@@ -54,6 +64,20 @@ services:
       - key: CLOUDINARY_URL          # cloudinary://<api_key>:<api_secret>@<cloud_name>
         sync: false
       - key: FILES_PUBLIC_URL        # https://<service>.onrender.com/files (local-disk fallback only)
+        sync: false
+      # ── Email (REQUIRED — the app refuses to start in prod without a host) ──
+      # Without SPRING_MAIL_HOST the only Mailer bean is LoggingMailer, which
+      # writes emails to the log instead of sending them. Set these in the
+      # Render dashboard BEFORE deploying, or the service will fail to boot.
+      # SPRING_MAIL_USERNAME/PASSWORD may be omitted only for a relay that
+      # authenticates by IP; hosted providers need both.
+      - key: SPRING_MAIL_HOST        # e.g. smtp.resend.com / email-smtp.<region>.amazonaws.com
+        sync: false
+      - key: SPRING_MAIL_PORT
+        value: "587"
+      - key: SPRING_MAIL_USERNAME
+        sync: false
+      - key: SPRING_MAIL_PASSWORD
         sync: false
       # ── Payments (optional — omit for mock mode) ──
       - key: RAZORPAY_KEY_ID

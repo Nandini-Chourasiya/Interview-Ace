@@ -21,10 +21,16 @@ public class AdminController {
 
     private final AdminService admin;
     private final com.interviewace.audit.AuditService audit;
+    private final com.interviewace.user.UserService userService;
+    private final com.interviewace.files.FileStorageService files;
 
-    public AdminController(AdminService admin, com.interviewace.audit.AuditService audit) {
+    public AdminController(AdminService admin, com.interviewace.audit.AuditService audit,
+                           com.interviewace.user.UserService userService,
+                           com.interviewace.files.FileStorageService files) {
         this.admin = admin;
         this.audit = audit;
+        this.userService = userService;
+        this.files = files;
     }
 
     /** Real-time platform-health snapshot (user + session counts) for the overview. */
@@ -51,6 +57,20 @@ public class AdminController {
     @GetMapping("/users/{id}")
     public ResponseEntity<AdminUserDtos.UserDetail> userDetail(@PathVariable Long id) {
         return ResponseEntity.ok(admin.userDetail(id));
+    }
+
+    /**
+     * Streams a candidate's résumé. Résumés live in private storage, so this is
+     * the only way an admin can read one — there is no public URL. ADMIN-only,
+     * enforced at the class level.
+     */
+    @GetMapping("/users/{id}/resume")
+    public ResponseEntity<byte[]> userResume(@PathVariable Long id) {
+        return ResponseEntity.ok()
+            .header("Content-Disposition", "inline; filename=\"resume.pdf\"")
+            .header("Content-Type", "application/pdf")
+            .header("Cache-Control", "private, no-store")
+            .body(files.readPrivateFile(userService.resumeStoredPath(id)));
     }
 
     /** Suspend or reactivate an account (body: {"suspended": true|false}). */

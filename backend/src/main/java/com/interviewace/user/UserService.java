@@ -25,12 +25,16 @@ public class UserService {
     public UserService(UserRepository users,
                        DeveloperProfileRepository devProfiles,
                        ProfessionalProfileRepository proProfiles,
-                       com.interviewace.verification.service.VerificationService verification) {
+                       com.interviewace.verification.service.VerificationService verification,
+                       com.interviewace.files.FileStorageService files) {
         this.users = users;
         this.devProfiles = devProfiles;
         this.proProfiles = proProfiles;
         this.verification = verification;
+        this.files = files;
     }
+
+    private final com.interviewace.files.FileStorageService files;
 
     @Transactional(readOnly = true)
     public MeResponse me(Long userId) {
@@ -42,7 +46,9 @@ public class UserService {
             if (p != null) {
                 dev = new MeResponse.DeveloperBlock(
                     p.getHeadline(), p.getBio(), p.getTargetRole(), p.getCurrentLevel(),
-                    p.getDomain(), p.getResumeUrl(),
+                    // Authenticated endpoint, not a public object URL. Null when
+                    // there is no résumé, so the client can still test presence.
+                    p.getDomain(), resumeEndpointOrNull(p),
                     p.getLinkedinUrl(), p.getGithubUrl(), p.getPortfolioUrl(),
                     p.getXp(), p.getLevel(), p.getStreakDays(), p.getTotalSessions(),
                     p.getSkills(), p.getLanguages(),
@@ -260,12 +266,50 @@ public class UserService {
         return url;
     }
 
-    public String updateResumeUrl(Long userId, String url) {
+    /**
+     * Records the private storage locator for a newly uploaded résumé. The
+     * legacy {@code resumeUrl} column is intentionally left as-is so that
+     * rolling the code back restores the previous behaviour with no data loss.
+     */
+    public String updateResumePath(Long userId, String storedPath) {
         DeveloperProfile p = devProfiles.findById(userId)
             .orElseThrow(() -> ApiException.badRequest("Only developers have a resume"));
-        p.setResumeUrl(url);
+        p.setResumePath(storedPath);
         devProfiles.save(p);
-        return url;
+        return storedPath;
+    }
+
+    /**
+     * Private storage locator for a user's résumé, resolving rows written before
+     * private storage existed. Throws if the user has no résumé, so callers can
+     * stream the result directly.
+     */
+    @Transactional(readOnly = true)
+    public String resumeStoredPath(Long userId) {
+        DeveloperProfile p = devProfiles.findById(userId)
+            .orElseThrow(() -> ApiException.notFound("Resume"));
+        if (p.getResumePath() != null && !p.getResumePath().isBlank()) {
+            return p.getResumePath();
+        }
+        String legacy = files.resolveLegacyResumePath(p.getResumeUrl());
+        if (legacy == null) throw ApiException.notFound("Resume");
+        return legacy;
+    }
+
+    /** The owner's résumé endpoint, or null when no résumé exists. */
+    private static String resumeEndpointOrNull(DeveloperProfile p) {
+        boolean present = (p.getResumePath() != null && !p.getResumePath().isBlank())
+                       || (p.getResumeUrl() != null && !p.getResumeUrl().isBlank());
+        return present ? "/api/me/resume" : null;
+    }
+
+    /** True when the user has a résumé, by either the new or the legacy column. */
+    @Transactional(readOnly = true)
+    public boolean hasResume(Long userId) {
+        return devProfiles.findById(userId)
+            .map(p -> (p.getResumePath() != null && !p.getResumePath().isBlank())
+                   || (p.getResumeUrl() != null && !p.getResumeUrl().isBlank()))
+            .orElse(false);
     }
 
     public void removeAvatar(Long userId) {

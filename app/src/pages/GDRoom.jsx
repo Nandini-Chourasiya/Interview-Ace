@@ -552,7 +552,26 @@ export const GDRoom = () => {
     });
   }, [participants, remoteStreams, user, localStream, micOn, camOn]);
 
-  const cols = tiles.length <= 1 ? 1 : tiles.length <= 4 ? 2 : tiles.length <= 9 ? 3 : 4;
+  // The grid's column count is applied as an inline style, so no CSS breakpoint
+  // can override it — the viewport has to be tracked in JS. Reactive rather than
+  // read once, so rotating the device re-lays out the tiles.
+  const [isNarrow, setIsNarrow] = useState(
+    () => typeof window !== "undefined" && window.matchMedia("(max-width: 639px)").matches
+  );
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 639px)");
+    const onChange = (e) => setIsNarrow(e.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
+  // Tile count alone is the wrong basis on a portrait phone: two tiles side by
+  // side get ~176px of width but the full column height, so each becomes a tall
+  // strip and object-cover crops hard into the middle of the frame. Stacking
+  // them instead gives each tile the full width and a roughly landscape shape.
+  const cols = isNarrow
+    ? (tiles.length <= 2 ? 1 : 2)
+    : (tiles.length <= 1 ? 1 : tiles.length <= 4 ? 2 : tiles.length <= 9 ? 3 : 4);
 
   return (
     <div className="flex h-[100dvh] flex-col overflow-hidden" style={{ background: "#0d0d0d", color: "#fff" }}>
@@ -625,11 +644,14 @@ export const GDRoom = () => {
         </div>
       )}
 
-      <div className="flex flex-1 overflow-hidden">
-        <div className="flex flex-1 flex-col overflow-hidden p-4 pb-0">
+      {/* `relative` anchors the chat/people panels when they overlay on mobile. */}
+      <div className="relative flex flex-1 overflow-hidden">
+        {/* Tighter padding on phones: 16px each side costs ~9% of a 375px
+            viewport, which is width the video tiles need more than the chrome. */}
+        <div className="flex flex-1 flex-col overflow-hidden p-2 pb-0 sm:p-4 sm:pb-0">
           {/* minmax(0,1fr) rows + fill-cell tiles: fixed-aspect tiles inside 1fr
               rows overflowed and overlapped once the grid had 2+ rows. */}
-          <div className="grid flex-1 gap-3" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridAutoRows: "minmax(0, 1fr)", minHeight: 0 }}>
+          <div className="grid flex-1 gap-2 sm:gap-3" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridAutoRows: "minmax(0, 1fr)", minHeight: 0 }}>
             {tiles.map((t) => (
               <Tile
                 key={t.userId}
@@ -646,8 +668,17 @@ export const GDRoom = () => {
           </div>
         </div>
 
+        {/* Mobile: the panels overlay the video, so tapping away closes them. */}
+        {(chatOpen || peopleOpen) && (
+          <div
+            className="absolute inset-0 z-20 bg-black/50 sm:hidden"
+            onClick={() => { setChatOpen(false); setPeopleOpen(false); }}
+            aria-hidden="true"
+          />
+        )}
+
         {chatOpen && (
-          <aside className="w-80 shrink-0 flex flex-col border-l border-white/10" style={{ background: "#111" }}>
+          <aside className="absolute inset-y-0 right-0 z-30 flex w-[min(320px,88vw)] shrink-0 flex-col border-l border-white/10 sm:static sm:z-auto sm:w-80" style={{ background: "#111" }}>
             <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
               <p className="text-[13px] font-medium text-white">Chat</p>
               <button onClick={() => setChatOpen(false)} className="text-white/40 text-[20px] leading-none hover:text-white/80">×</button>
@@ -696,7 +727,7 @@ export const GDRoom = () => {
 
         {/* ── People panel (like Google Meet's "People" tab) ──────────────── */}
         {peopleOpen && (
-          <aside className="w-80 shrink-0 flex flex-col border-l border-white/10" style={{ background: "#111" }}>
+          <aside className="absolute inset-y-0 right-0 z-30 flex w-[min(320px,88vw)] shrink-0 flex-col border-l border-white/10 sm:static sm:z-auto sm:w-80" style={{ background: "#111" }}>
             <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
               <p className="text-[13px] font-medium text-white">
                 People <span className="text-white/40">· {participants.length}</span>
@@ -746,7 +777,9 @@ export const GDRoom = () => {
         )}
       </div>
 
-      <div className="flex h-20 shrink-0 items-center justify-center gap-4 border-t border-white/10" style={{ background: "rgba(10,10,10,0.96)" }}>
+      {/* gap-2 on phones: five 48px controls plus the divider overflow a 320px
+          viewport at gap-4, pushing Leave off-screen. */}
+      <div className="flex h-20 shrink-0 items-center justify-center gap-2 border-t border-white/10 sm:gap-4" style={{ background: "rgba(10,10,10,0.96)" }}>
         <CtrlBtn onClick={toggleMic} off={!micOn} label={acquiring ? "…" : micOn ? "Mic on" : "Mic off"}>
           {Icons.mic(!micOn)}
         </CtrlBtn>

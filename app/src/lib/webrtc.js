@@ -96,10 +96,38 @@ export function getIceServers() {
   iceServersFetchedAt = now;
   iceServersPromise = (async () => {
     const dynamic = await fetchMeteredIceServers();
-    if (dynamic) return [...STUN_SERVERS, ...dynamic];
-    return [...STUN_SERVERS, ...staticTurnServers()];
+    const servers = dynamic
+      ? [...STUN_SERVERS, ...dynamic]
+      : [...STUN_SERVERS, ...staticTurnServers()];
+    relayAvailable = containsRelay(servers);
+    if (!relayAvailable) {
+      // Loud on purpose. Running relay-less is a deployment fault, not a
+      // degraded mode: the handshake still reports LIVE and no media ever
+      // flows, so without this the only symptom is a silent black tile.
+      console.error(
+        "[webrtc] No TURN relay configured — calls will fail for anyone behind " +
+        "symmetric or carrier-grade NAT, which is common on Indian ISPs and mobile " +
+        "data. Set VITE_TURN_URLS + VITE_TURN_USERNAME + VITE_TURN_CREDENTIAL, or " +
+        "VITE_METERED_DOMAIN + VITE_METERED_API_KEY."
+      );
+    }
+    return servers;
   })();
   return iceServersPromise;
+}
+
+/** True when the resolved ICE list includes a relay. Meaningful after getIceServers(). */
+let relayAvailable = false;
+
+export function hasTurnRelay() {
+  return relayAvailable;
+}
+
+function containsRelay(servers) {
+  return servers.some((s) => {
+    const urls = Array.isArray(s.urls) ? s.urls : [s.urls];
+    return urls.some((u) => typeof u === "string" && /^turns?:/i.test(u));
+  });
 }
 
 export class PeerMesh {

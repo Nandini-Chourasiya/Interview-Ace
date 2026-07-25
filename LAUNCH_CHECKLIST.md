@@ -9,8 +9,8 @@ production — implementation alone is not sufficient.
 | BLK-01 | Production boots with email silently disabled | ✅ Implementation complete — ⏳ pending production verification |
 | BLK-02 | Free tier sleeps, and scheduled work sleeps with it | ✅ Implementation complete — ⏳ pending deployment |
 | BLK-03 | Candidate résumés served from a public bucket | ✅ Implementation complete — ⛔ blocked by operational verification |
-| BLK-04 | Emails dispatched before the transaction commits | Not started |
-| BLK-05 | TURN relay unconfirmed | Not started |
+| BLK-04 | Emails dispatched before the transaction commits | ✅ Implementation complete — ⏳ pending deployment |
+| BLK-05 | TURN relay unconfirmed | ⚠️ Diagnostics implemented — ⛔ blocked by procurement |
 
 ---
 
@@ -388,6 +388,156 @@ blob approach necessary rather than optional.
 
 ---
 
+## BLK-04 — Email deferred until the transaction commits
+
+**STATUS: IMPLEMENTATION COMPLETE**
+**STATUS: PENDING DEPLOYMENT**
+
+### Root cause
+
+Every email is triggered from inside a `@Transactional` service method, and the
+mailer is `@Async`. The async proxy hands the send to the executor **at call
+time, not at commit**, so the send raced the transaction. A rollback left the
+email already delivered — describing state that was never persisted.
+
+The worst case was `RefundProcessingService.completeInternal()`: *"Your refund
+has been completed"* for a refund with no database record, unexplainable by
+support. `SessionReminderService` had a second-order version: it emailed, then
+set `reminderSent = true`, so a rollback re-sent the whole batch a minute later.
+
+### Why not the outbox from the architecture review
+
+An outbox adds **durability**; the defect was **correctness**. Spring's
+`afterCommit` synchronisation fixes correctness in one wrapper class with no new
+tables, dispatcher or schema. Durability remains open as FB-06 — losing a
+notification is strictly better than sending a false one.
+
+### Implementation
+
+`TransactionAwareMailer` is now the `@Primary` `Mailer`. It registers the send as
+an `afterCommit` callback **on the caller's thread** — the only thread holding
+the transaction context — and delegates from there. With no transaction it sends
+immediately, preserving previous behaviour.
+
+The deferral could not live inside `SmtpMailer`/`LoggingMailer`: `@Async` runs on
+a pool thread where no transaction context exists, so the registration must
+happen before the async hop.
+
+### Files modified
+
+| File | Change |
+|------|--------|
+| `TransactionAwareMailer.java` | New. The single deferral point. |
+| `SmtpMailer.java` | `@Primary` removed — two primaries would be ambiguous. |
+
+No calling service changed. The `Mailer` interface is untouched, so all eight
+call sites work unmodified.
+
+### A production-only bug this work uncovered
+
+The first implementation injected `ObjectProvider<SmtpMailer>`. Because
+`SmtpMailer` implements an interface, its `@Async` proxy is a **JDK dynamic
+proxy** — a `Mailer`, but not assignable to `SmtpMailer`:
+
+```
+BeanNotOfRequiredTypeException: Bean named 'smtpMailer' is expected to be of type
+'SmtpMailer' but was actually of type 'jdk.proxy2.$Proxy302'
+```
+
+That throws at startup **only where SMTP is configured — i.e. production**, and
+never in dev or in most tests. Fixed by qualifying on bean name and typing the
+provider as `Mailer`. Verified by a real prod-profile boot with SMTP set.
+
+### Tests added
+
+11 across three classes: deferral logic (no transaction → immediate; in
+transaction → nothing until commit; **rollback sends nothing**; ordering;
+arguments survive the deferral), real transaction semantics via
+`TransactionTemplate` (commit sends, thrown exception does not,
+`setRollbackOnly` does not), and SMTP bean wiring. Full suite: 114 passing.
+
+### Rollback
+
+Revert both files. No schema, no data, no API change.
+
+### Deployment actions
+
+None beyond deploying. Behaviour change is invisible when transactions commit.
+
+### Known limit
+
+Consistency, not durability. If the process dies between commit and callback the
+email is lost. Tracked as **FB-06**.
+
+---
+
+## BLK-05 — TURN relay
+
+**STATUS: BLOCKED BY PROCUREMENT**
+(diagnostics implemented; the relay itself cannot be provisioned from this repo)
+
+### Root cause
+
+`getIceServers()` falls back to STUN-only when no TURN credentials are
+configured. The failure mode is the worst kind: signalling succeeds, the UI
+reports **LIVE**, and no media ever flows — a black tile with no audio on a paid
+interview. The code's own comment notes symmetric NAT is *"very common on Indian
+ISPs and mobile data"*, and that the previous free relay shut down.
+
+### What could NOT be done here
+
+TURN is configured through `VITE_*` variables on the frontend host. Provisioning
+a provider and setting those requires infrastructure access and a paid account —
+neither exists in this repository. **The blocker itself cannot be closed by code.**
+
+### What WAS done
+
+The silence was fixable, and silence was the dangerous part.
+
+- `hasTurnRelay()` exported from `webrtc.js`; the resolved ICE list is inspected
+  for any `turn:`/`turns:` entry.
+- A `console.error` (not a warning) fires when no relay is configured, naming the
+  exact environment variables to set.
+- `LiveRoom` now explains an unrecoverable connection instead of leaving a black
+  tile: after the dial loop exhausts, **and only when ICE actually reported
+  `failed`**, it surfaces a message via the existing `connError` slot — naming
+  the missing relay when that is the cause.
+
+The `failed`-only condition matters: any other state usually means the other
+person simply has not joined, and calling that a connection error would be wrong.
+
+### Files modified
+
+| File | Change |
+|------|--------|
+| `app/src/lib/webrtc.js` | Relay detection, `hasTurnRelay()`, loud misconfiguration error. |
+| `app/src/pages/LiveRoom.jsx` | Explains a genuinely failed connection. |
+
+`GDRoom` was left alone — the blocker concerns paid interviews, and it benefits
+from the console error already. Tracked as FB-07.
+
+### Tests
+
+**None.** The repository has no frontend test runner (no vitest, no jest, no
+`test` script). Adding one is out of scope for a launch blocker; the change is
+verified by build plus the manual checks below.
+
+### Required before launch — cannot be done from the repo
+
+1. Provision a TURN provider.
+2. Set `VITE_TURN_URLS` + `VITE_TURN_USERNAME` + `VITE_TURN_CREDENTIAL`, or
+   `VITE_METERED_DOMAIN` + `VITE_METERED_API_KEY`, on the frontend host.
+3. **Prove it:** a relay-only call connecting between two different mobile
+   networks. Nothing short of that demonstrates the blocker is closed.
+4. Confirm the browser console shows **no** `[webrtc] No TURN relay configured`
+   error in production.
+
+### Rollback
+
+Revert both files. Diagnostics only — no behaviour change to a working call.
+
+---
+
 ## Future Blockers
 
 Issues found while implementing a blocker and **deliberately not fixed**, to keep
@@ -400,4 +550,6 @@ each change reviewable in isolation. None is a launch blocker; all are real.
 | FB-03 | `render.yaml` marks Payments `(optional — omit for mock mode)`, but `ProdConfigValidator` has refused to boot without Razorpay credentials since before BLK-01. | P3 | ~5 min | Misleads whoever provisions the service | Comment-only; found during BLK-01 |
 | FB-04 | `AccountDeletionService` deletes the database row but not stored objects — résumés and avatars survive account deletion. | P1 | ~1d | DPDP: defeats an explicit deletion right | Distinct defect from BLK-03; needs its own cycle |
 | FB-05 | `resumeUrl` in `MeResponse` / `AdminUserDtos` now carries an API path, not a URL — the field name misleads. | P3 | ~0.5d | Developer confusion | Rename ripples through DTOs and frontend |
+| FB-06 | Email is now consistent with the database but not durable: a crash between commit and the `afterCommit` callback loses the email silently. Needs a persistent outbox. | P2 | ~4–6d | Missed notifications, no record one was lost | BLK-04 fixed correctness; durability is a separate, larger change |
+| FB-07 | `GDRoom` has no user-facing message when a peer connection fails, unlike `LiveRoom` after BLK-05. | P3 | ~0.5d | Silent failure in group rooms | Out of BLK-05 scope (paid interviews); benefits from the console error already |
 

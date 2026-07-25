@@ -5,7 +5,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
-import org.springframework.context.annotation.Primary;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
@@ -20,9 +19,10 @@ import org.springframework.stereotype.Component;
  * business flow that triggered it.
  */
 @Component
-@Primary
 @ConditionalOnProperty(prefix = "spring.mail", name = "host")
 public class SmtpMailer implements Mailer {
+    // Not @Primary: TransactionAwareMailer is the primary Mailer and selects this
+    // bean explicitly when SMTP is configured. Two primaries would be ambiguous.
 
     private static final Logger log = LoggerFactory.getLogger(SmtpMailer.class);
 

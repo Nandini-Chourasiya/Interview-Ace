@@ -6,7 +6,7 @@ import { toast } from "@/components/ui/Toast";
 import { api } from "@/lib/api";
 import { subscribe, publish, connectStomp } from "@/lib/stomp";
 import { useAuth } from "@/lib/auth";
-import { PeerMesh, getLocalMedia, getIceServers } from "@/lib/webrtc";
+import { PeerMesh, getLocalMedia, getIceServers, hasTurnRelay } from "@/lib/webrtc";
 import { CollabCodeEditor } from "@/components/room/CollabCodeEditor";
 
 const TABS = ["chat", "notes"];
@@ -235,9 +235,21 @@ export const LiveRoom = () => {
         if (counterpartId && user?.id && user.id < counterpartId) {
           let attempts = 0;
           const tryDial = () => {
-            if (cancelled || attempts >= 16 || remoteLeftRef.current) return;
+            if (cancelled || remoteLeftRef.current) return;
             const pc = meshRef.current?.peers?.get(counterpartId);
             if (pc?.connectionState === "connected") return; // done
+            if (attempts >= 16) {
+              // Only speak up when ICE actually gave up. Any other state at this
+              // point usually means the other person simply hasn't joined yet,
+              // and calling that a connection error would be wrong.
+              if (pc?.connectionState === "failed") {
+                setConnError(hasTurnRelay()
+                  ? "Couldn't establish the video connection. Check your network and rejoin."
+                  : "Couldn't establish the video connection. Your network needs a relay "
+                    + "server, which isn't available right now — please contact support.");
+              }
+              return;
+            }
             attempts += 1;
             meshRef.current?.redial(counterpartId).catch(() => {});
             setTimeout(tryDial, 2500);

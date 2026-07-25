@@ -1,5 +1,6 @@
-import { useState, useEffect, useCallback } from "react";
-import { useNavigate } from "react-router-dom";
+import { useState, useEffect, useCallback, Fragment } from "react";
+import { useNavigate, useParams, useSearchParams, Link } from "react-router-dom";
+import { Profile } from "@/pages/Profile";
 import {
   ResponsiveContainer, LineChart, Line, BarChart, Bar,
   XAxis, YAxis, Tooltip, CartesianGrid, PieChart, Pie, Cell,
@@ -151,7 +152,17 @@ const STATUS_LABEL = {
 export const Admin = () => {
   const nav = useNavigate();
   const { user, logout } = useAuth();
-  const [section, setSection] = useState("overview");
+  // Section lives in the URL, not component state: the admin must be able to
+  // open a user's profile, hit Back and land on the Users list again, and a
+  // refresh has to restore the same view. `useState` could do neither.
+  const { userId: viewingUserId } = useParams();
+  const [searchParams] = useSearchParams();
+  // A sentinel while a profile is open so no `section === "..."` block matches,
+  // which keeps every existing section render untouched.
+  const section = viewingUserId ? "user-profile" : (searchParams.get("tab") || "overview");
+  const setSection = (id) => nav(id === "overview" ? "/admin" : `/admin?tab=${id}`);
+  // A profile is always reached from the Users list, so keep that tab lit.
+  const activeTab = viewingUserId ? "users" : section;
 
   // ── Professionals ──────────────────────────────────────────────────────────
   const [tab, setTab] = useState("pending");
@@ -715,11 +726,28 @@ export const Admin = () => {
           {SECTIONS.map((s) => (
             <button key={s.id} onClick={() => setSection(s.id)}
               className={cn("pill px-4 py-1.5 text-[12.5px] transition-colors",
-                section === s.id ? "bg-ink text-bg" : "bg-bg-tinted text-ink-2 hover:text-ink")}>
+                activeTab === s.id ? "bg-ink text-bg" : "bg-bg-tinted text-ink-2 hover:text-ink")}>
               {s.label}
             </button>
           ))}
         </div>
+
+        {/* ── USER PROFILE (admin preview) ──────────────────────────────────
+            The same Profile component end users see, rendered with no shell of
+            its own so it sits inside the admin console instead of replacing it.
+            This is a read-only preview — the admin's own session is untouched
+            and no impersonation takes place. */}
+        {viewingUserId && (
+          <>
+            <div className="mt-8 flex items-center gap-3">
+              <Button variant="outline" size="sm" onClick={() => setSection("users")}>← Back to users</Button>
+              <span className="pill border border-line px-2.5 py-1 eyebrow text-ink-3">Viewing as admin</span>
+            </div>
+            <div className="mt-4">
+              <Profile shell={Fragment} />
+            </div>
+          </>
+        )}
 
         {/* ── OVERVIEW ──────────────────────────────────────────────────── */}
         {section === "overview" && (
@@ -814,8 +842,8 @@ export const Admin = () => {
                         <Avatar initials={initialsOf(r.name)} src={r.avatarUrl} color="#8b7cff" size="lg" />
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
-                            <a href={`/profile/${r.id}`} target="_blank" rel="noopener noreferrer"
-                              className="text-[15px] font-medium text-ink hover:underline" title="Open profile">{r.name}</a>
+                            <Link to={`/admin/users/${r.id}`}
+                              className="text-[15px] font-medium text-ink hover:underline" title="Open profile">{r.name}</Link>
                             <span className={cn("pill px-2 py-0.5 eyebrow", ROLE_TONE[r.role] || "bg-bg-tinted text-ink-3")}>{r.role.toLowerCase()}</span>
                             {r.suspended && <span className="pill bg-danger/15 px-2 py-0.5 eyebrow text-danger">suspended</span>}
                             {!r.emailVerified && <span className="pill bg-warning/15 px-2 py-0.5 eyebrow text-warning">unverified email</span>}
@@ -962,10 +990,10 @@ export const Admin = () => {
                         <Avatar initials={initialsOf(r.name)} src={r.avatarUrl} color="#d6f33d" size="lg" />
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
-                            <a href={`/profile/${r.id}`} target="_blank" rel="noopener noreferrer"
+                            <Link to={`/admin/users/${r.id}`}
                               className="text-[15px] font-medium text-ink hover:underline" title="Open profile">
                               {r.name}
-                            </a>
+                            </Link>
                             <span className={cn("pill px-2 py-0.5 eyebrow", VERIF_TONE[r.verificationStatus] || "bg-warning/15 text-warning")}>
                               {VERIF_LABEL[r.verificationStatus] || r.verificationStatus}
                             </span>
@@ -992,10 +1020,10 @@ export const Admin = () => {
                           )}
                         </div>
                         <div className="flex shrink-0 items-center gap-2">
-                          <a href={`/profile/${r.id}`} target="_blank" rel="noopener noreferrer"
+                          <Link to={`/admin/users/${r.id}`}
                             className="pill border border-line px-3 py-1.5 text-[12px] text-ink-2 hover:border-ink-3 hover:text-ink transition-colors">
                             View profile ↗
-                          </a>
+                          </Link>
                           {r.linkedinUrl && (
                             <a href={r.linkedinUrl} target="_blank" rel="noopener noreferrer"
                               className="pill border border-line px-3 py-1.5 text-[12px] text-ink-2 hover:border-ink-3 hover:text-ink transition-colors">

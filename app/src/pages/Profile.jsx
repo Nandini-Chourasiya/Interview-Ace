@@ -73,7 +73,12 @@ const fromAuthUser = (u) => {
   };
 };
 
-export const Profile = () => {
+/**
+ * A user profile. The surrounding chrome is swappable so the same component can
+ * render inside the normal app shell for end users, or inside the admin console
+ * for an admin previewing someone's profile — one implementation, two frames.
+ */
+export const Profile = ({ shell: Shell = AppShell }) => {
   const { userId } = useParams();
   const role = useRole();
   const { user: authUser } = useAuth();
@@ -141,11 +146,11 @@ export const Profile = () => {
   // "Not found" fallback before the fetch has actually finished.
   if (!isMe && otherLoading) {
     return (
-      <AppShell>
+      <Shell>
         <div className="flex items-center justify-center py-24">
           <div className="h-8 w-8 animate-spin rounded-full border-2 border-line border-t-ink" />
         </div>
-      </AppShell>
+      </Shell>
     );
   }
 
@@ -197,7 +202,7 @@ export const Profile = () => {
   const activeTab = tab < tabs.length ? tab : 0;
 
   return (
-    <AppShell>
+    <Shell>
       {/* Cover */}
       <div className="relative -mx-5 -mt-6 lg:-mx-10 lg:-mt-10">
         <div className="h-40 lg:h-56 relative overflow-hidden" style={{ background: `linear-gradient(135deg, ${p.color} 0%, var(--color-brand-navy) 100%)` }}>
@@ -462,7 +467,7 @@ export const Profile = () => {
           </div>
         </div>
       </div>
-    </AppShell>
+    </Shell>
   );
 };
 

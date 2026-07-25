@@ -39,6 +39,14 @@ const PRO_NAV = [
   { label: "My Profile", to: "/profile/me", icon: "user" },
 ];
 
+// An admin normally lives in the admin console, which has its own tab bar. This
+// shell is only reached when they open a user-facing page (their own profile,
+// account settings), so it just needs a way back — duplicating the console's
+// tabs here would be a second, competing navigation.
+const ADMIN_NAV = [
+  { label: "Admin console", to: "/admin", icon: "home" },
+];
+
 const Icon = ({ name, size = 17 }) => {
   const props = { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: "1.6", strokeLinecap: "round", strokeLinejoin: "round" };
   switch (name) {
@@ -67,7 +75,9 @@ export const AppShell = ({ children, role: roleProp, title, subtitle, action }) 
   const storedRole = useRole();
   const { logout, user: authUser } = useAuth();
   const role = roleProp || (authUser?.role ? authUser.role.toLowerCase() : storedRole);
-  const nav = role === "professional" ? PRO_NAV : DEV_NAV;
+  // Admins previously fell through to DEV_NAV, so an administrator was shown
+  // "AI Interview", "Stranger Match" and the rest as if they were a developer.
+  const nav = role === "admin" ? ADMIN_NAV : role === "professional" ? PRO_NAV : DEV_NAV;
 
   const initialsOf = (n) => {
     if (!n) return "??";
@@ -77,9 +87,13 @@ export const AppShell = ({ children, role: roleProp, title, subtitle, action }) 
       : (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
   };
   const user = {
-    name: authUser?.name || (role === "professional" ? "Professional" : "Developer"),
+    name: authUser?.name || (role === "admin" ? "Admin" : role === "professional" ? "Professional" : "Developer"),
     initials: initialsOf(authUser?.name),
-    subline: role === "professional"
+    // An admin was labelled "Developer" here for the same reason the nav was
+    // wrong — the ternary had no admin branch.
+    subline: role === "admin"
+      ? "Administrator"
+      : role === "professional"
       ? (authUser?.professional?.headline
           ? `${authUser.professional.headline}${authUser.professional.company ? " · " + authUser.professional.company : ""}`
           : "Professional")
@@ -390,7 +404,12 @@ export const AppShell = ({ children, role: roleProp, title, subtitle, action }) 
                     {/* Role-scoped: a professional must never be offered developer
                         actions (e.g. "Start AI interview") that flip the app into
                         the developer experience. */}
-                    {(role === "professional" ? [
+                    {(role === "admin" ? [
+                      { to: "/admin", label: "Admin console" },
+                      { to: "/admin?tab=users", label: "Users" },
+                      { to: "/admin?tab=payments", label: "Payments & refunds" },
+                      { to: "/admin?tab=audit", label: "Audit log" },
+                    ] : role === "professional" ? [
                       { to: "/requests", label: "View session requests" },
                       { to: "/sessions", label: "My sessions" },
                       { to: "/earnings", label: "Earnings" },

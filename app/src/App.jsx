@@ -121,6 +121,9 @@ export default function App() {
 
                 {/* ── Admin ──────────────────────────────────────────────── */}
                 <Route path="/admin"                    element={<P role="ADMIN"><Admin /></P>} />
+                {/* An admin previewing a user renders inside the admin console,
+                    not the end-user shell. Same guard, so no privilege change. */}
+                <Route path="/admin/users/:userId"      element={<P role="ADMIN"><Admin /></P>} />
 
                 {/* ── Shared protected ───────────────────────────────────── */}
                 <Route path="/interview/room/:roomCode" element={<P><LiveRoom /></P>} />

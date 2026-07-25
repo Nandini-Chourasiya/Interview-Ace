@@ -23,6 +23,8 @@ public record SettlementDto(
     String status,
     String note,
     String utr,
+    /** How the payout was transferred (UPI/NEFT/IMPS/BANK_TRANSFER); null on pre-tracking rows. */
+    String payoutMethod,
     Instant paidAt,
     Instant createdAt
 ) {
@@ -35,7 +37,9 @@ public record SettlementDto(
             domain, durationMin,
             s.getGrossPaise(), s.getCommissionPct(), s.getCommissionPaise(), s.getNetPaise(),
             s.getDevAttendancePct(), s.getProAttendancePct(),
-            s.getStatus().name(), s.getNote(), s.getUtr(), s.getPaidAt(), s.getCreatedAt()
+            s.getStatus().name(), s.getNote(), s.getUtr(),
+            s.getPayoutMethod() == null ? null : s.getPayoutMethod().name(),
+            s.getPaidAt(), s.getCreatedAt()
         );
     }
 }

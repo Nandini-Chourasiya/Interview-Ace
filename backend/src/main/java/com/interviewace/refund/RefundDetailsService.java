@@ -24,11 +24,14 @@ public class RefundDetailsService {
     private final RefundDetailsRepository repo;
     private final CryptoService crypto;
     private final AuditService audit;
+    private final RefundProcessingService refundProcessing;
 
-    public RefundDetailsService(RefundDetailsRepository repo, CryptoService crypto, AuditService audit) {
+    public RefundDetailsService(RefundDetailsRepository repo, CryptoService crypto, AuditService audit,
+                                RefundProcessingService refundProcessing) {
         this.repo = repo;
         this.crypto = crypto;
         this.audit = audit;
+        this.refundProcessing = refundProcessing;
     }
 
     @Transactional(readOnly = true)
@@ -82,6 +85,11 @@ public class RefundDetailsService {
             clearBank(rd);
         }
         repo.save(rd);
+        // A refund stuck on "waiting for the candidate" becomes actionable the
+        // moment a usable destination exists — no admin polling required.
+        if (m != Method.ORIGINAL) {
+            refundProcessing.onCandidateRefundDetailsSubmitted(userId);
+        }
         return toMasked(rd);
     }
 

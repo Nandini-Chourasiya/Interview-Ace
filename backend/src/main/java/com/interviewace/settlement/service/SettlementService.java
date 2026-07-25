@@ -12,6 +12,7 @@ import com.interviewace.payment.PaymentRepository;
 import com.interviewace.payment.domain.Payment;
 import com.interviewace.payment.domain.PaymentStatus;
 import com.interviewace.settlement.SettlementRepository;
+import com.interviewace.settlement.domain.PayoutMethod;
 import com.interviewace.settlement.domain.Settlement;
 import com.interviewace.settlement.domain.SettlementStatus;
 import com.interviewace.settlement.dto.FinanceAnalyticsDto;
@@ -80,6 +81,7 @@ public class SettlementService {
     private final NotificationService notifications;
     private final EntityManager em;
     private final com.interviewace.refund.RefundHistoryService refundHistory;
+    private final com.interviewace.audit.AuditService audit;
 
     private final BigDecimal commissionPct;      // env default; DB setting overrides
     private final int minAttendancePct;          // env default; DB setting overrides
@@ -94,6 +96,7 @@ public class SettlementService {
                              NotificationService notifications,
                              EntityManager em,
                              com.interviewace.refund.RefundHistoryService refundHistory,
+                             com.interviewace.audit.AuditService audit,
                              @Value("${interviewace.payments.commission-percent:8.5}") BigDecimal commissionPct,
                              @Value("${interviewace.payments.min-attendance-percent:80}") int minAttendancePct,
                              com.interviewace.settings.PlatformSettingsService settings) {
@@ -106,6 +109,7 @@ public class SettlementService {
         this.notifications = notifications;
         this.em = em;
         this.refundHistory = refundHistory;
+        this.audit = audit;
         this.commissionPct = commissionPct;
         this.minAttendancePct = minAttendancePct;
         this.settings = settings;
@@ -282,12 +286,15 @@ public class SettlementService {
     }
 
     /** Admin transferred the money manually; the UTR is the proof of payment. */
-    public SettlementDto markPaid(Long id, String utr, String note) {
+    public SettlementDto markPaid(Long id, String utr, String payoutMethod, String note) {
         Settlement st = load(id);
         requireStatus(st, SettlementStatus.APPROVED, SettlementStatus.PENDING_ADMIN_APPROVAL);
         if (utr == null || utr.isBlank()) {
             throw ApiException.badRequest("A transaction reference (UTR) is required to mark a settlement paid");
         }
+        // Rejects anything outside the four supported rails, so a UTR can always
+        // be reconciled against the right statement.
+        PayoutMethod method = PayoutMethod.parse(payoutMethod);
         // Server-side enforcement — never trust the frontend badge: money can
         // only be marked paid against payout details an admin has verified.
         // Editing the details resets this flag, so a post-verification change
@@ -305,12 +312,23 @@ public class SettlementService {
         }
         st.setStatus(SettlementStatus.PAID);
         st.setUtr(ref);
+        st.setPayoutMethod(method);
         if (note != null && !note.isBlank()) st.setNote(note.trim());
         st.setPaidAt(Instant.now());
         Settlement saved = settlements.save(st);
+
+        // Audited here rather than in the controller so the trail is written in
+        // the same transaction as the payout itself — it cannot be bypassed by
+        // another caller, and it never records a payout that rolled back.
+        audit.log("SETTLEMENT_PAID", "settlement", saved.getId(),
+            "₹" + exactRupees(saved.getNetPaise()) + " paid to professional #" + saved.getProfessionalId()
+            + " for session #" + saved.getSessionId() + " via " + method.label()
+            + " (UTR " + ref + ")"
+            + (note == null || note.isBlank() ? "" : " — " + note.trim()));
+
         notifications.notify(st.getProfessionalId(), NotificationType.PAYMENT_RECEIVED,
             "Payout sent", "₹" + rupees(st.getNetPaise()) + " for session #" + st.getSessionId()
-            + " was transferred (ref " + st.getUtr() + ").", "/earnings");
+            + " was transferred via " + method.label() + " (ref " + st.getUtr() + ").", "/earnings");
         return toDto(saved);
     }
 
@@ -515,6 +533,15 @@ public class SettlementService {
     }
 
     private static long rupees(long paise) { return Math.round(paise / 100.0); }
+
+    /**
+     * Exact rupees-and-paise, for records that get reconciled against a bank
+     * statement. {@link #rupees} rounds, which is fine for a notification but
+     * would make an audit entry disagree with the amount actually transferred.
+     */
+    private static String exactRupees(long paise) {
+        return String.format("%d.%02d", paise / 100, Math.abs(paise % 100));
+    }
 
     private SettlementDto toDto(Settlement st) {
         return toDtos(List.of(st)).get(0);

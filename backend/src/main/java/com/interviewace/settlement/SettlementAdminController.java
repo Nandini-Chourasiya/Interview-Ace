@@ -100,12 +100,25 @@ public class SettlementAdminController {
         return dto;
     }
 
+    /**
+     * Record a manual payout transfer: reference, the rail it went over, and any
+     * notes. Audited inside {@link SettlementService#markPaid} so the trail is
+     * written in the same transaction as the payout.
+     */
     @PutMapping("/settlements/{id}/mark-paid")
     public SettlementDto markPaid(@PathVariable Long id, @RequestBody Map<String, String> body) {
-        SettlementDto dto = settlements.markPaid(id, body.get("utr"), body.get("note"));
-        audit.log("SETTLEMENT_PAID", "settlement", id, "UTR " + body.get("utr"));
-        return dto;
+        return settlements.markPaid(id, body.get("utr"), body.get("payoutMethod"), body.get("note"));
     }
+
+    /** The payout rails the console offers, for the mark-paid dialog. */
+    @GetMapping("/settlements/payout-methods")
+    public List<PayoutMethodOption> payoutMethods() {
+        return java.util.Arrays.stream(com.interviewace.settlement.domain.PayoutMethod.values())
+            .map(m -> new PayoutMethodOption(m.name(), m.label()))
+            .toList();
+    }
+
+    public record PayoutMethodOption(String code, String label) {}
 
     @PutMapping("/settlements/{id}/reject")
     public SettlementDto reject(@PathVariable Long id, @RequestBody(required = false) Map<String, Object> body) {

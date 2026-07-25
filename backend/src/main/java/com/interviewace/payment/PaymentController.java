@@ -67,7 +67,23 @@ public class PaymentController {
             String orderId = payment.path("order_id").asText("");
             String paymentId = payment.path("id").asText("");
             String method = payment.path("method").asText(null); // upi/card/netbanking/wallet
-            payments.handleWebhook(event, orderId, paymentId, method);
+
+            // Refund events carry their own entity. Razorpay includes the payment
+            // entity alongside it only sometimes, so the refund's own payment_id
+            // is the reliable link back to our row.
+            JsonNode refund = node.path("payload").path("refund").path("entity");
+            String refundId = null;
+            String refundFailureReason = null;
+            if (!refund.isMissingNode()) {
+                refundId = refund.path("id").asText(null);
+                if (paymentId == null || paymentId.isBlank()) {
+                    paymentId = refund.path("payment_id").asText(null);
+                }
+                JsonNode err = refund.path("error_description");
+                refundFailureReason = err.isMissingNode() || err.isNull()
+                    ? refund.path("status_reason").asText(null) : err.asText(null);
+            }
+            payments.handleWebhook(event, orderId, paymentId, method, refundId, refundFailureReason);
             return ResponseEntity.ok().build();
         } catch (Exception e) {
             // A parse failure here means Razorpay's payload shape changed (or a

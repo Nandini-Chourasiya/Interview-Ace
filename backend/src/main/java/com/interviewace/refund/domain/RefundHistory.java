@@ -14,7 +14,20 @@ import java.time.Instant;
 @Table(name = "refund_history")
 public class RefundHistory {
 
-    public enum Status { INITIATED, COMPLETED, REJECTED, MANUAL }
+    /**
+     * INITIATED         refund approved / requested
+     * PROCESSING        sent to the payment provider, awaiting webhook confirmation
+     * COMPLETED         money confirmed back with the candidate (terminal)
+     * FAILED            provider refused or could not process it
+     * AWAITING_DETAILS  candidate asked for a payout destination (manual fallback)
+     * DETAILS_SUBMITTED candidate supplied details; admin to transfer
+     * MANUAL            manual transfer path (legacy marker, kept for old rows)
+     * REJECTED          admin decided against the refund
+     */
+    public enum Status {
+        INITIATED, PROCESSING, COMPLETED, FAILED,
+        AWAITING_DETAILS, DETAILS_SUBMITTED, MANUAL, REJECTED
+    }
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -43,6 +56,10 @@ public class RefundHistory {
     @Column(length = 500)
     private String reason;
 
+    /** Structured cause ({@code RefundReasonCode}), so refunds report by cause. */
+    @Column(name = "reason_code", length = 40)
+    private String reasonCode;
+
     @Column(name = "admin_id")
     private Long adminId;
 
@@ -70,6 +87,8 @@ public class RefundHistory {
     public void setStatus(Status status) { this.status = status; }
     public String getReason() { return reason; }
     public void setReason(String reason) { this.reason = reason; }
+    public String getReasonCode() { return reasonCode; }
+    public void setReasonCode(String reasonCode) { this.reasonCode = reasonCode; }
     public Long getAdminId() { return adminId; }
     public void setAdminId(Long adminId) { this.adminId = adminId; }
     public String getAdminEmail() { return adminEmail; }

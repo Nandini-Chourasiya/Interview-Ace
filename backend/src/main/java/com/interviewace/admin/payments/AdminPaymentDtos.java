@@ -27,7 +27,9 @@ public final class AdminPaymentDtos {
         Instant paymentAt,
         String paymentStatus,
         String sessionStatus,
-        String refundStatus
+        String refundStatus,
+        /** Fine-grained refund workflow state — see {@code RefundState}. */
+        String refundState
     ) {}
 
     public record Party(Long userId, String name, String email, String phone) {}
@@ -67,6 +69,17 @@ public final class AdminPaymentDtos {
         AttendanceInfo professionalAttendance,
         // refund
         String refundStatus,
+        /** Fine-grained refund workflow state — drives the console's actions. */
+        String refundState,
+        String providerRefundId,
+        String refundReasonCode,
+        String refundNotes,
+        /** Why the automatic refund could not complete, when applicable. */
+        String refundFailureReason,
+        Instant refundInitiatedAt,
+        Instant refundCompletedAt,
+        /** Whether the candidate has a usable payout destination on file. */
+        boolean candidateHasRefundDestination,
         RefundRecommendation recommendation,
         List<RefundHistoryDto> refundHistory,
         RefundDetailsDto candidateRefundDetails,   // masked

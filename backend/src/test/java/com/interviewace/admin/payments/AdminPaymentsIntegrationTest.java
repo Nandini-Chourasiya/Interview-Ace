@@ -13,6 +13,7 @@ import com.interviewace.audit.AuditLogRepository;
 import com.interviewace.payment.PaymentRepository;
 import com.interviewace.payment.domain.Payment;
 import com.interviewace.payment.domain.PaymentStatus;
+import com.interviewace.payment.domain.RefundReasonCode;
 import com.interviewace.refund.RefundDetailsRepository;
 import com.interviewace.refund.RefundDetailsService;
 import com.interviewace.refund.RefundHistoryRepository;
@@ -192,11 +193,11 @@ class AdminPaymentsIntegrationTest {
         User pro = addUser("Imran", Role.PROFESSIONAL);
         Payment p = scenario(dev, pro, 30);
 
-        admin.issueRefund(p.getId(), "System failure during the interview");
+        admin.issueRefund(p.getId(), RefundReasonCode.TECHNICAL_FAILURE, "System failure during the interview");
         assertEquals(PaymentStatus.REFUND_PENDING, payments.findById(p.getId()).orElseThrow().getStatus());
         assertTrue(refundHistory.findByPaymentIdOrderByCreatedAtAsc(p.getId()).stream()
-            .anyMatch(h -> h.getStatus().name().equals("INITIATED") && "MANUAL".equals(h.getMethod())));
-        assertTrue(hasAudit("REFUND_MANUAL_ISSUED"));
+            .anyMatch(h -> h.getStatus().name().equals("INITIATED") && "ORIGINAL".equals(h.getMethod())));
+        assertTrue(hasAudit("REFUND_APPROVED"));
 
         admin.rejectRefund(p.getId(), "Reviewed — not warranted");
         assertEquals(PaymentStatus.SUCCESS, payments.findById(p.getId()).orElseThrow().getStatus());
@@ -212,18 +213,18 @@ class AdminPaymentsIntegrationTest {
         User pro = addUser("Pro", Role.PROFESSIONAL);
         Payment p = scenario(dev, pro, 30);
 
-        // Issued → payment enters Pending
-        admin.issueRefund(p.getId(), "Approved after review");
+        // Approved → payment enters Pending
+        admin.issueRefund(p.getId(), RefundReasonCode.GOODWILL, "Approved after review");
         assertEquals(PaymentStatus.REFUND_PENDING, payments.findById(p.getId()).orElseThrow().getStatus());
 
-        // Completed
+        // Completed by hand
         paymentService.markRefunded(p.getId());
         assertEquals(PaymentStatus.REFUNDED, payments.findById(p.getId()).orElseThrow().getStatus());
 
         var history = refundHistory.findByPaymentIdOrderByCreatedAtAsc(p.getId());
-        assertTrue(history.stream().anyMatch(h -> h.getStatus().name().equals("INITIATED")), "issued recorded");
+        assertTrue(history.stream().anyMatch(h -> h.getStatus().name().equals("INITIATED")), "approval recorded");
         assertTrue(history.stream().anyMatch(h -> h.getStatus().name().equals("COMPLETED")), "completion recorded");
-        assertTrue(hasAudit("REFUND_MANUAL_ISSUED"));
+        assertTrue(hasAudit("REFUND_APPROVED"));
         assertTrue(hasAudit("REFUND_COMPLETED"), "completion must be audited");
     }
 

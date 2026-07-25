@@ -20,7 +20,8 @@ final class SettlementExport {
     private static final String[] HEADER = {
         "Settlement ID", "Session ID", "Professional", "Developer", "Domain", "Duration (min)",
         "Gross (₹)", "Commission %", "Commission (₹)", "Net (₹)",
-        "Dev attendance %", "Pro attendance %", "Status", "Note", "UTR", "Paid at", "Created at"
+        "Dev attendance %", "Pro attendance %", "Status", "Note", "UTR", "Payout method",
+        "Paid at", "Created at"
     };
 
     private SettlementExport() {}
@@ -30,6 +31,7 @@ final class SettlementExport {
             s.id(), s.sessionId(), s.professionalName(), s.developerName(), s.domain(), s.durationMin(),
             s.grossPaise() / 100.0, s.commissionPct(), s.commissionPaise() / 100.0, s.netPaise() / 100.0,
             s.devAttendancePct(), s.proAttendancePct(), s.status(), s.note(), s.utr(),
+            s.payoutMethod() == null ? "" : s.payoutMethod(),
             s.paidAt() == null ? "" : s.paidAt().toString(),
             s.createdAt() == null ? "" : s.createdAt().toString()
         };

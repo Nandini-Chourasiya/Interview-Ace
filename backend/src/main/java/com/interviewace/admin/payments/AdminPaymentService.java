@@ -109,7 +109,7 @@ public class AdminPaymentService {
 
         String select = "SELECT p.id, p.razorpay_payment_id, s.request_id, p.session_id, "
             + "dev.name, pro.name, s.domain, p.amount_paise, st.commission_paise, st.net_paise, "
-            + "p.payment_method, COALESCE(p.paid_at, p.created_at), p.status, s.status ";
+            + "p.payment_method, COALESCE(p.paid_at, p.created_at), p.status, s.status, p.refund_state ";
         Query dataQ = em.createNativeQuery(select + from_ + where + orderBy(sort));
         params.forEach(dataQ::setParameter);
         dataQ.setFirstResult((int) pageable.getOffset());
@@ -123,7 +123,8 @@ public class AdminPaymentService {
             content.add(new PaymentRow(
                 lng(r[0]), str(r[1]), lng(r[2]), lng(r[3]),
                 str(r[4]), str(r[5]), str(r[6]), lng(r[7]), lng(r[8]), lng(r[9]),
-                str(r[10]), inst(r[11]), pstatus, str(r[13]), refundStatusOf(pstatus)));
+                str(r[10]), inst(r[11]), pstatus, str(r[13]), refundStatusOf(pstatus),
+                refundStateOf(str(r[14]), pstatus)));
         }
         return new PageImpl<>(content, pageable, total);
     }
@@ -158,6 +159,7 @@ public class AdminPaymentService {
 
         Long fee = st == null ? null : st.getCommissionPaise();
         Long payout = st == null ? null : st.getNetPaise();
+        var candidateRefundDetails = refundDetails.adminMasked(p.getPayerId());
 
         return new PaymentDetail(
             p.getId(), p.getRazorpayPaymentId(), p.getRazorpayOrderId(),
@@ -170,9 +172,17 @@ public class AdminPaymentService {
             s == null ? null : s.getStartedAt(), s == null ? null : s.getEndedAt(),
             devAtt, proAtt,
             refundStatusOf(p.getStatus().name()),
+            p.effectiveRefundState().name(),
+            p.getRazorpayRefundId(),
+            p.getRefundReasonCode() == null ? null : p.getRefundReasonCode().name(),
+            p.getRefundNotes(),
+            p.getRefundFailureReason(),
+            p.getRefundInitiatedAt(),
+            p.getRefundCompletedAt(),
+            candidateRefundDetails.configured(),
             recommend(p, s, st),
             refundHistory.forPayment(p.getId()),
-            refundDetails.adminMasked(p.getPayerId()),
+            candidateRefundDetails,
             timeline(p, s, req, st));
     }
 
@@ -247,13 +257,21 @@ public class AdminPaymentService {
             if (ss.equals("ABANDONED") && s.getEndedAt() != null)
                 add(ev, "Interview Expired", s.getEndedAt(), "System", "Expired", "Not joined within the valid window");
         }
-        // Refund lifecycle from the history table
+        // Refund lifecycle from the history table. Only events that actually
+        // happened appear — nothing is synthesised for states never reached.
         for (var h : refundHistory.forPayment(p.getId())) {
             String name = switch (h.status()) {
-                case "INITIATED" -> "MANUAL".equals(h.method()) ? "Refund Issued (manual)" : "Refund Requested";
-                case "COMPLETED" -> "Refund Completed";
-                case "REJECTED"  -> "Refund Rejected";
-                default          -> "Refund " + h.status();
+                case "INITIATED"         -> "MANUAL".equals(h.method()) ? "Refund Issued (manual)" : "Refund Approved";
+                case "PROCESSING"        -> "Refund Processing";
+                case "COMPLETED"         -> "MANUAL".equals(h.method()) || "UPI".equals(h.method())
+                                            || "NEFT".equals(h.method()) || "IMPS".equals(h.method())
+                                            || "BANK".equals(h.method())
+                                            ? "Manual Refund Completed" : "Refund Completed";
+                case "FAILED"            -> "Refund Failed";
+                case "AWAITING_DETAILS"  -> "Manual Refund Requested";
+                case "DETAILS_SUBMITTED" -> "Refund Details Submitted";
+                case "REJECTED"          -> "Refund Rejected";
+                default                  -> "Refund " + h.status();
             };
             String actor = h.adminEmail() != null ? "Administrator" : "System";
             add(ev, name, h.createdAt(), actor, h.status(), h.reason());
@@ -265,8 +283,28 @@ public class AdminPaymentService {
     /* ─────────────── refund actions (delegate to PaymentService, reused) ─────────────── */
 
     @Transactional
-    public com.interviewace.payment.dto.RefundDto issueRefund(Long paymentId, String reason) {
-        return paymentService.adminIssueRefund(paymentId, reason);
+    public com.interviewace.payment.dto.RefundDto issueRefund(
+            Long paymentId, com.interviewace.payment.domain.RefundReasonCode code, String notes) {
+        return paymentService.adminIssueRefund(paymentId, code, notes);
+    }
+
+    /** Send an approved refund to the payment provider (original payment method). */
+    @Transactional
+    public com.interviewace.payment.dto.RefundDto processRefund(Long paymentId) {
+        return paymentService.adminProcessRefund(paymentId);
+    }
+
+    /** Move an approved refund onto the manual transfer path. */
+    @Transactional
+    public com.interviewace.payment.dto.RefundDto manualFallback(Long paymentId, String reason) {
+        return paymentService.adminManualFallback(paymentId, reason);
+    }
+
+    /** Record a manual refund transfer made outside the platform. */
+    @Transactional
+    public com.interviewace.payment.dto.RefundDto completeManualRefund(
+            Long paymentId, String method, String utr, String notes) {
+        return paymentService.markRefunded(paymentId, method, utr, notes);
     }
 
     @Transactional
@@ -328,6 +366,19 @@ public class AdminPaymentService {
         return switch (paymentStatus) {
             case "REFUND_PENDING" -> "REFUND_PENDING";
             case "REFUNDED" -> "REFUNDED";
+            default -> "NONE";
+        };
+    }
+
+    /**
+     * Mirrors {@link Payment#effectiveRefundState()} for the native list query,
+     * where refund_state is null on rows the settlement/cancellation paths wrote.
+     */
+    private static String refundStateOf(String refundState, String paymentStatus) {
+        if (refundState != null && !refundState.isBlank()) return refundState;
+        return switch (paymentStatus) {
+            case "REFUNDED" -> "COMPLETED";
+            case "REFUND_PENDING" -> "APPROVED";
             default -> "NONE";
         };
     }

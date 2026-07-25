@@ -73,6 +73,11 @@ public class Settlement {
     @Column(length = 60)
     private String utr;
 
+    /** How the transfer was made. Null only on settlements paid before this was recorded. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "payout_method", length = 20)
+    private PayoutMethod payoutMethod;
+
     @Column(name = "paid_at")
     private Instant paidAt;
 
@@ -115,6 +120,8 @@ public class Settlement {
     public void setNote(String note) { this.note = note; }
     public String getUtr() { return utr; }
     public void setUtr(String utr) { this.utr = utr; }
+    public PayoutMethod getPayoutMethod() { return payoutMethod; }
+    public void setPayoutMethod(PayoutMethod payoutMethod) { this.payoutMethod = payoutMethod; }
     public Instant getPaidAt() { return paidAt; }
     public void setPaidAt(Instant paidAt) { this.paidAt = paidAt; }
     public Instant getCreatedAt() { return createdAt; }

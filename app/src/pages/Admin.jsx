@@ -10,7 +10,7 @@ import { cn } from "@/lib/cn";
 import { api, API_URL, ensureAccessToken } from "@/lib/api";
 import { toast } from "@/components/ui/Toast";
 import { useAuth } from "@/lib/auth";
-import { AdminPayments } from "@/components/admin/AdminPayments";
+import { AdminPayments, REFUND_STATE_LABEL } from "@/components/admin/AdminPayments";
 
 const SECTIONS = [
   { id: "overview", label: "Overview" },
@@ -399,13 +399,9 @@ export const Admin = () => {
     }
   };
 
-  const markPaid = (s) => {
-    const utr = window.prompt(`You transferred ${rupees(s.netPaise)} to ${s.professionalName}?\nEnter the transaction reference / UTR:`);
-    if (utr === null) return;
-    if (!utr.trim()) { toast.error("A UTR is required."); return; }
-    const note = window.prompt("Notes (optional):") || undefined;
-    settlementAction(s.id, "mark-paid", { utr: utr.trim(), note });
-  };
+  // A payout method has to come from a fixed set, so this needs a real dialog
+  // rather than a prompt chain.
+  const [payingSettlement, setPayingSettlement] = useState(null);
 
   const rejectSettlement = (s) => {
     const refund = window.confirm("Also refund the developer 100%?\nOK = reject + refund · Cancel = reject only");
@@ -1191,7 +1187,11 @@ export const Admin = () => {
                             <p className="eyebrow text-ink-4">
                               {rupees(s.grossPaise)} gross − {rupees(s.commissionPaise)} fee ({s.commissionPct}%)
                             </p>
-                            {s.utr && <p className="eyebrow text-success">UTR {s.utr}</p>}
+                            {s.utr && (
+                              <p className="eyebrow text-success">
+                                {s.payoutMethod ? `${s.payoutMethod.replace(/_/g, " ")} · ` : ""}UTR {s.utr}
+                              </p>
+                            )}
                           </div>
                         </div>
                       </button>
@@ -1244,7 +1244,7 @@ export const Admin = () => {
                               <Button size="sm" disabled={detailBusy} onClick={() => settlementAction(s.id, "approve")}>Approve</Button>
                             )}
                             {["PENDING_ADMIN_APPROVAL", "APPROVED"].includes(s.status) && (
-                              <Button size="sm" variant="outline" disabled={detailBusy} onClick={() => markPaid(s)}>Mark as paid (UTR)</Button>
+                              <Button size="sm" variant="outline" disabled={detailBusy} onClick={() => setPayingSettlement(s)}>Mark as paid</Button>
                             )}
                             {["PENDING_ADMIN_APPROVAL", "APPROVED"].includes(s.status) && (
                               <Button size="sm" variant="ghost" disabled={detailBusy} onClick={() => settlementAction(s.id, "hold", { note: window.prompt("Hold reason (optional):") || undefined })}>Hold</Button>
@@ -1306,8 +1306,12 @@ export const Admin = () => {
                             <p className="text-[14.5px] font-medium text-ink">{r.payerName || "Developer"}</p>
                             <span className="eyebrow text-ink-4">refund · from</span>
                             <p className="text-[13.5px] text-ink-2">{r.payeeName || "Professional"}</p>
-                            <span className={cn("pill px-2 py-0.5 eyebrow", r.status === "REFUNDED" ? "bg-brand-emerald/15 text-brand-emerald" : "bg-warning/15 text-warning")}>
-                              {r.status === "REFUNDED" ? "Completed" : "Pending"}
+                            <span className={cn("pill px-2 py-0.5 eyebrow",
+                              r.refundState === "COMPLETED" ? "bg-brand-emerald/15 text-brand-emerald"
+                              : r.refundState === "PROCESSING" ? "bg-brand-violet/15 text-brand-violet"
+                              : r.refundState === "AWAITING_CANDIDATE_DETAILS" ? "bg-danger/15 text-danger"
+                              : "bg-warning/15 text-warning")}>
+                              {REFUND_STATE_LABEL[r.refundState] || (r.status === "REFUNDED" ? "Completed" : "Pending")}
                             </span>
                           </div>
                           <p className="mt-1 eyebrow text-ink-4">
@@ -1319,6 +1323,10 @@ export const Admin = () => {
                           <p className="font-mono text-[15px] tabular-nums text-ink">{rupees(r.amountPaise)}</p>
                           {r.status === "REFUNDED"
                             ? <p className="eyebrow text-success">Completed {fmtDate(r.updatedAt)}</p>
+                            : r.refundState === "PROCESSING"
+                            // Recording a manual transfer now would refund twice —
+                            // the provider still owns this one until it confirms.
+                            ? <p className="eyebrow text-ink-4">Awaiting provider confirmation</p>
                             : (
                               <Button variant="outline" size="sm" className="mt-1" disabled={refundBusyId === r.paymentId} onClick={() => markRefunded(r)}>
                                 {refundBusyId === r.paymentId ? "…" : "Mark refunded"}
@@ -1704,6 +1712,90 @@ export const Admin = () => {
           </>
         )}
       </main>
+
+      {payingSettlement && (
+        <MarkPaidDialog
+          settlement={payingSettlement}
+          busy={detailBusy}
+          onClose={() => setPayingSettlement(null)}
+          onConfirm={async (body) => {
+            await settlementAction(payingSettlement.id, "mark-paid", body);
+            setPayingSettlement(null);
+          }}
+        />
+      )}
+    </div>
+  );
+};
+
+/**
+ * Records a payout the admin already transferred by hand. Both the reference and
+ * the rail are required — a UTR with no method can't be reconciled against a
+ * statement, and this is the only place either gets captured.
+ */
+const MarkPaidDialog = ({ settlement: s, busy, onClose, onConfirm }) => {
+  const [methods, setMethods] = useState([]);
+  const [payoutMethod, setPayoutMethod] = useState("");
+  const [utr, setUtr] = useState("");
+  const [note, setNote] = useState("");
+
+  useEffect(() => {
+    api.get("/api/admin/settlements/payout-methods")
+      .then((m) => { setMethods(m); setPayoutMethod((v) => v || m[0]?.code || ""); })
+      .catch(() => setMethods([]));
+  }, []);
+
+  const canConfirm = utr.trim() && payoutMethod;
+
+  return (
+    <div className="fixed inset-0 z-[9997] flex items-center justify-center bg-black/45 p-4" onClick={onClose}>
+      <div className="w-full max-w-[460px] rounded-2xl border border-line bg-bg-elevated p-5" onClick={(e) => e.stopPropagation()}>
+        <p className="display text-[18px]">Mark payout as paid</p>
+        <p className="mt-2 text-[13px] text-ink-3">
+          Confirm you have already transferred this amount. This is recorded against the
+          settlement and audited.
+        </p>
+
+        <div className="mt-4 rounded-lg border border-line bg-bg-tinted/50 p-3 text-[13px]">
+          <div className="flex items-center justify-between gap-4 border-b border-line/50 py-1.5">
+            <span className="text-ink-3">Professional</span><span className="text-ink">{s.professionalName || "—"}</span>
+          </div>
+          <div className="flex items-center justify-between gap-4 border-b border-line/50 py-1.5">
+            <span className="text-ink-3">Net payout</span><span className="font-mono text-ink">{rupees(s.netPaise)}</span>
+          </div>
+          <div className="flex items-center justify-between gap-4 py-1.5">
+            <span className="text-ink-3">Session</span><span className="text-ink">#{s.sessionId}</span>
+          </div>
+        </div>
+
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <div>
+            <label className="eyebrow text-ink-4">Payment method</label>
+            <select value={payoutMethod} onChange={(e) => setPayoutMethod(e.target.value)}
+              className="mt-1 h-9 w-full rounded-lg border border-line bg-bg px-2 text-[13px] focus:border-line-strong">
+              {methods.map((m) => <option key={m.code} value={m.code}>{m.label}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className="eyebrow text-ink-4">Transaction reference / UTR</label>
+            <input value={utr} onChange={(e) => setUtr(e.target.value)} placeholder="e.g. 401234567890"
+              className="mt-1 h-9 w-full rounded-lg border border-line bg-bg px-3 text-[13px] focus:border-line-strong" />
+          </div>
+        </div>
+        <div className="mt-3">
+          <label className="eyebrow text-ink-4">Notes (optional)</label>
+          <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2}
+            className="mt-1 w-full rounded-lg border border-line bg-bg px-3 py-2 text-[13px] focus:border-line-strong" />
+        </div>
+
+        <div className="mt-5 flex justify-end gap-2">
+          <Button size="sm" variant="outline" onClick={onClose}>Cancel</Button>
+          <Button size="sm" disabled={busy || !canConfirm}
+            onClick={() => onConfirm({ utr: utr.trim(), payoutMethod, note: note.trim() || undefined })}>
+            {busy ? "Saving…" : "Mark as paid"}
+          </Button>
+        </div>
+      </div>
     </div>
   );
 };

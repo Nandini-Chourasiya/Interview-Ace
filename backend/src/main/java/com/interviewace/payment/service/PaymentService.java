@@ -58,6 +58,7 @@ public class PaymentService {
     private final com.interviewace.settlement.SettlementRepository settlements;
     private final com.interviewace.settlement.service.SettlementService settlementService;
     private final com.interviewace.refund.RefundHistoryService refundHistory;
+    private final com.interviewace.refund.RefundProcessingService refundProcessing;
     private final com.interviewace.audit.AuditService audit;
 
     public PaymentService(PaymentRepository payments,
@@ -71,6 +72,7 @@ public class PaymentService {
                           com.interviewace.settlement.SettlementRepository settlements,
                           com.interviewace.settlement.service.SettlementService settlementService,
                           com.interviewace.refund.RefundHistoryService refundHistory,
+                          com.interviewace.refund.RefundProcessingService refundProcessing,
                           com.interviewace.audit.AuditService audit) {
         this.payments = payments;
         this.sessions = sessions;
@@ -83,6 +85,7 @@ public class PaymentService {
         this.settlements = settlements;
         this.settlementService = settlementService;
         this.refundHistory = refundHistory;
+        this.refundProcessing = refundProcessing;
         this.audit = audit;
     }
 
@@ -190,6 +193,35 @@ public class PaymentService {
 
     /** Razorpay webhook (verified before reaching this method). */
     public void handleWebhook(String event, String orderId, String paymentId, String method) {
+        handleWebhook(event, orderId, paymentId, method, null, null);
+    }
+
+    /**
+     * Razorpay webhook (verified before reaching this method).
+     *
+     * <p>Refund events carry their own entity (a {@code rfnd_...} id and the
+     * provider payment id) rather than an order id, and are routed to the refund
+     * state machine — the webhook, not the refund API response, is what marks a
+     * refund complete.
+     */
+    public void handleWebhook(String event, String orderId, String paymentId, String method,
+                              String refundId, String refundFailureReason) {
+        switch (event == null ? "" : event) {
+            case "refund.created" -> {
+                refundProcessing.onProviderRefundCreated(paymentId, refundId);
+                return;
+            }
+            case "refund.processed" -> {
+                refundProcessing.onProviderRefundProcessed(paymentId, refundId);
+                return;
+            }
+            case "refund.failed" -> {
+                refundProcessing.onProviderRefundFailed(paymentId, refundId, refundFailureReason);
+                return;
+            }
+            default -> { /* payment-lifecycle event — handled below */ }
+        }
+
         Optional<Payment> opt = payments.findByRazorpayOrderId(orderId);
         if (opt.isEmpty()) {
             log.warn("Webhook for unknown order {}", orderId);
@@ -223,7 +255,6 @@ public class PaymentService {
                 return;
             }
             case "payment.failed" -> p.setStatus(PaymentStatus.FAILED);
-            case "refund.processed" -> p.setStatus(PaymentStatus.REFUNDED);
             default -> log.info("Ignoring webhook event: {}", event);
         }
         payments.save(p);
@@ -255,14 +286,11 @@ public class PaymentService {
                 boolean refundEligible = s.getScheduledAt() == null || !cancelledAt.isAfter(
                     s.getScheduledAt().minusSeconds(com.interviewace.session.service.SessionService.CANCEL_REFUND_CUTOFF_MIN * 60L));
                 if (refundEligible) {
-                    p.setStatus(PaymentStatus.REFUND_PENDING);
-                    payments.save(p);
-                    refundHistory.recordSystem(p.getId(), p.getPayerId(), p.getAmountPaise(),
-                        "ORIGINAL", p.getRazorpayPaymentId(),
-                        com.interviewace.refund.domain.RefundHistory.Status.INITIATED,
-                        "Cancelled session (late-capture reconciliation) — eligible for refund");
-                    notifications.notify(p.getPayerId(), NotificationType.SYSTEM, "Refund on the way",
-                        "Your payment for cancelled session #" + s.getId() + " is being refunded.", "/sessions");
+                    // Approve through the refund state machine so this lands in the
+                    // same workflow (and gets the same emails) as any other refund.
+                    refundProcessing.approve(p.getId(),
+                        com.interviewace.payment.domain.RefundReasonCode.SESSION_CANCELLED,
+                        "Cancelled session (late-capture reconciliation)", true);
                 } else {
                     notifications.notify(p.getPayerId(), NotificationType.SYSTEM, "Payment received",
                         "Your payment for session #" + s.getId() + " was captured. It was cancelled less than 1 hour "
@@ -344,71 +372,55 @@ public class PaymentService {
         return list.stream().map(p -> refundDto(p, nameById::get)).toList();
     }
 
-    /** Admin marks a manual refund transfer complete: REFUND_PENDING → REFUNDED. */
+    /* ────────── refund actions ──────────
+     * All refund-state transitions are owned by RefundProcessingService so that
+     * exactly one component decides what a refund may do next (and holds the
+     * locking that stops a payment being refunded twice). These stay here as the
+     * stable entry points the admin surfaces already call. */
+
+    /** Admin records that a manual refund transfer completed. */
     public com.interviewace.payment.dto.RefundDto markRefunded(Long paymentId) {
-        Payment p = payments.findById(paymentId)
-            .orElseThrow(() -> ApiException.notFound("Payment"));
-        if (p.getStatus() != PaymentStatus.REFUND_PENDING) {
-            throw ApiException.badRequest("Only refund-pending payments can be marked refunded");
-        }
-        p.setStatus(PaymentStatus.REFUNDED);
-        Payment saved = payments.save(p);
-        refundHistory.recordAdmin(saved.getId(), saved.getPayerId(), saved.getAmountPaise(),
-            null, saved.getRazorpayPaymentId(),
-            com.interviewace.refund.domain.RefundHistory.Status.COMPLETED,
-            "Manual refund transfer marked complete");
-        audit.log("REFUND_COMPLETED", "payment", saved.getId(), saved.getRazorpayPaymentId());
-        notifications.notify(saved.getPayerId(), NotificationType.SYSTEM,
-            "Refund completed",
-            "Your refund of ₹" + (saved.getAmountPaise() / 100) + " for session #"
-                + saved.getSessionId() + " has been processed.",
-            "/settings");
-        var nameById = new java.util.HashMap<Long, String>();
-        users.findById(saved.getPayerId()).ifPresent(u -> nameById.put(u.getId(), u.getName()));
-        users.findById(saved.getPayeeId()).ifPresent(u -> nameById.put(u.getId(), u.getName()));
-        return refundDto(saved, nameById::get);
+        return markRefunded(paymentId, null, null, null);
     }
 
-    /**
-     * Admin manually issues (or overrides to) a refund on a captured payment —
-     * the admin's final decision (e.g. a system-failure refund the automatic
-     * rules didn't flag). Requires a reason, is audited, and is written to refund
-     * history. The automatic refund rules are unchanged; this only sets the
-     * payment to REFUND_PENDING for the existing manual transfer workflow.
-     */
-    public com.interviewace.payment.dto.RefundDto adminIssueRefund(Long paymentId, String reason) {
-        if (reason == null || reason.isBlank()) throw ApiException.badRequest("A refund reason is required");
-        Payment p = payments.findById(paymentId).orElseThrow(() -> ApiException.notFound("Payment"));
-        if (p.getStatus() == PaymentStatus.REFUNDED) throw ApiException.badRequest("This payment is already refunded");
-        if (p.getStatus() != PaymentStatus.SUCCESS && p.getStatus() != PaymentStatus.REFUND_PENDING)
-            throw ApiException.badRequest("Only a captured (successful) payment can be refunded");
-        p.setStatus(PaymentStatus.REFUND_PENDING);
-        Payment saved = payments.save(p);
-        // Lifecycle: ISSUED (INITIATED) → payment now PENDING (REFUND_PENDING) → later COMPLETED.
-        refundHistory.recordAdmin(saved.getId(), saved.getPayerId(), saved.getAmountPaise(),
-            "MANUAL", saved.getRazorpayPaymentId(),
-            com.interviewace.refund.domain.RefundHistory.Status.INITIATED, reason);
-        audit.log("REFUND_MANUAL_ISSUED", "payment", paymentId, reason);
-        notifications.notify(saved.getPayerId(), NotificationType.SYSTEM, "Refund approved",
-            "A refund of ₹" + (saved.getAmountPaise() / 100) + " for session #" + saved.getSessionId()
-                + " has been approved and is being processed.", "/settings");
+    /** Admin records a manual refund transfer with its method, reference and notes. */
+    public com.interviewace.payment.dto.RefundDto markRefunded(Long paymentId, String method,
+                                                               String utr, String notes) {
+        Payment saved = refundProcessing.completeManual(paymentId, method, utr, notes);
         return refundDto(saved, nameLookup(saved)::get);
     }
 
-    /** Admin rejects a pending refund (final decision): REFUND_PENDING → SUCCESS. Audited. */
+    /**
+     * Admin approves (or overrides to) a refund on a captured payment. This makes
+     * the refund actionable — the money moves when the admin processes it.
+     */
+    public com.interviewace.payment.dto.RefundDto adminIssueRefund(Long paymentId, String reason) {
+        return adminIssueRefund(paymentId,
+            com.interviewace.payment.domain.RefundReasonCode.OTHER, reason);
+    }
+
+    /** Admin approves a refund with a structured cause plus optional free-text notes. */
+    public com.interviewace.payment.dto.RefundDto adminIssueRefund(
+            Long paymentId, com.interviewace.payment.domain.RefundReasonCode code, String notes) {
+        Payment saved = refundProcessing.approve(paymentId, code, notes, false);
+        return refundDto(saved, nameLookup(saved)::get);
+    }
+
+    /** Admin sends the approved refund to the payment provider. */
+    public com.interviewace.payment.dto.RefundDto adminProcessRefund(Long paymentId) {
+        Payment saved = refundProcessing.processAutomatic(paymentId);
+        return refundDto(saved, nameLookup(saved)::get);
+    }
+
+    /** Admin switches an approved refund onto the manual transfer path. */
+    public com.interviewace.payment.dto.RefundDto adminManualFallback(Long paymentId, String reason) {
+        Payment saved = refundProcessing.requestManualFallback(paymentId, reason);
+        return refundDto(saved, nameLookup(saved)::get);
+    }
+
+    /** Admin rejects a pending refund (final decision): the payment returns to SUCCESS. Audited. */
     public com.interviewace.payment.dto.RefundDto adminRejectRefund(Long paymentId, String reason) {
-        if (reason == null || reason.isBlank()) throw ApiException.badRequest("A reason is required to reject a refund");
-        Payment p = payments.findById(paymentId).orElseThrow(() -> ApiException.notFound("Payment"));
-        if (p.getStatus() != PaymentStatus.REFUND_PENDING)
-            throw ApiException.badRequest("Only a pending refund can be rejected");
-        p.setStatus(PaymentStatus.SUCCESS);
-        Payment saved = payments.save(p);
-        refundHistory.recordAdmin(saved.getId(), saved.getPayerId(), saved.getAmountPaise(),
-            null, saved.getRazorpayPaymentId(),
-            com.interviewace.refund.domain.RefundHistory.Status.REJECTED, reason);
-        audit.log("REFUND_REJECTED", "payment", paymentId, reason);
-        notifications.notify(saved.getPayerId(), NotificationType.SYSTEM, "Refund reviewed",
-            "After review, a refund for session #" + saved.getSessionId() + " was not approved.", "/settings");
+        Payment saved = refundProcessing.reject(paymentId, reason);
         return refundDto(saved, nameLookup(saved)::get);
     }
 
@@ -425,7 +437,11 @@ public class PaymentService {
         return new com.interviewace.payment.dto.RefundDto(
             p.getId(), p.getSessionId(), p.getPayerId(), nameOf.apply(p.getPayerId()),
             p.getPayeeId(), nameOf.apply(p.getPayeeId()), p.getAmountPaise(), p.getStatus().name(),
-            reference, p.getCreatedAt(), p.getUpdatedAt());
+            reference, p.getCreatedAt(), p.getUpdatedAt(),
+            p.effectiveRefundState().name(), p.getRazorpayRefundId(),
+            p.getRefundReasonCode() == null ? null : p.getRefundReasonCode().name(),
+            p.getRefundNotes(), p.getRefundFailureReason(),
+            p.getRefundInitiatedAt(), p.getRefundCompletedAt());
     }
 
     @Transactional(readOnly = true)

@@ -18,5 +18,16 @@ public record RefundDto(
     String status,
     String reference,
     Instant createdAt,
-    Instant updatedAt
+    Instant updatedAt,
+    /** Fine-grained workflow state — see {@code RefundState}. */
+    String refundState,
+    /** Provider refund id, once one exists. */
+    String providerRefundId,
+    /** Structured cause of the refund. */
+    String reasonCode,
+    String notes,
+    /** Why an automatic refund could not be completed, when applicable. */
+    String failureReason,
+    Instant refundInitiatedAt,
+    Instant refundCompletedAt
 ) {}

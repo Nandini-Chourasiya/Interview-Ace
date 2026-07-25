@@ -75,7 +75,129 @@ public final class EmailTemplates {
         return shell("Your interview starts in 10 minutes", body);
     }
 
+    /* ─────────────── refund lifecycle ─────────────── */
+
+    /** Refund approved — money not moved yet. */
+    public static String refundApproved(String candidateName, Long amountPaise, Long sessionId,
+                                        String reference, String appUrl) {
+        String body = greeting(candidateName)
+            + para("Your refund has been approved. We'll return it to the payment method you "
+                 + "originally paid with — you don't need to do anything.")
+            + refundTable(amountPaise, sessionId, reference, "Approved")
+            + ctaButton("Track your refund", appUrl)
+            + note("Refunds usually reach your account within 5–7 business days once processed.");
+        return shell("Your refund has been approved", body);
+    }
+
+    /** Refund handed to the payment provider, awaiting confirmation. */
+    public static String refundProcessing(String candidateName, Long amountPaise, Long sessionId,
+                                          String reference, String appUrl) {
+        String body = greeting(candidateName)
+            + para("Your refund is on its way back to your original payment method. We'll email you "
+                 + "again as soon as it's confirmed.")
+            + refundTable(amountPaise, sessionId, reference, "Processing")
+            + ctaButton("Track your refund", appUrl)
+            + note("Depending on your bank or card issuer this usually takes 5–7 business days.");
+        return shell("Your refund is being processed", body);
+    }
+
+    /** Refund confirmed — terminal, good outcome. */
+    public static String refundCompleted(String candidateName, Long amountPaise, Long sessionId,
+                                         String reference, String method, String appUrl) {
+        String how = method == null || method.isBlank() || "ORIGINAL".equalsIgnoreCase(method)
+            ? "your original payment method"
+            : "your " + esc(method.toLowerCase()) + " destination";
+        String body = greeting(candidateName)
+            + para("Your refund has been processed and sent to " + how + ".")
+            + refundTable(amountPaise, sessionId, reference, "Completed")
+            + ctaButton("View refund details", appUrl)
+            + note("If it hasn't appeared within 7 business days, reply to this email with the "
+                 + "refund reference above and we'll chase it for you.");
+        return shell("Your refund has been completed", body);
+    }
+
+    /**
+     * The automatic refund failed and we now need a payout destination. This is
+     * the only email that ever asks a candidate for financial details.
+     */
+    public static String refundActionRequired(String candidateName, Long amountPaise, Long sessionId,
+                                              String reference, String appUrl) {
+        String body = greeting(candidateName)
+            + para("We tried to return your refund to the payment method you originally paid with, "
+                 + "but it couldn't be completed — this usually happens when the original card or "
+                 + "account is no longer able to receive money.")
+            + para("<strong>Your refund is safe.</strong> To release it, please add a refund "
+                 + "destination — a UPI ID, or a bank account with its IFSC code.")
+            + refundTable(amountPaise, sessionId, reference, "Action required")
+            + ctaButton("Add refund details", appUrl)
+            + note("We'll only ever use these details to send you this refund, and they're stored "
+                 + "encrypted. We will never ask you for a password, OTP, card number or PIN.");
+        return shell("Action required: we need your refund details", body);
+    }
+
+    /** Automatic refund failed but we already hold a payout destination. */
+    public static String refundManualPending(String candidateName, Long amountPaise, Long sessionId,
+                                             String reference, String appUrl) {
+        String body = greeting(candidateName)
+            + para("We couldn't return your refund to your original payment method, so we'll "
+                 + "transfer it to the refund destination you already have saved. You don't need "
+                 + "to do anything.")
+            + refundTable(amountPaise, sessionId, reference, "Manual transfer in progress")
+            + ctaButton("Track your refund", appUrl);
+        return shell("Your refund is being transferred", body);
+    }
+
+    /** Internal alert so an administrator learns about a failure without polling the console. */
+    public static String refundFailedAdminAlert(Long paymentId, Long sessionId, Long amountPaise,
+                                                String candidateName, String reason,
+                                                boolean awaitingCandidate, String adminUrl) {
+        String rows =
+              detailRow("Payment", paymentId == null ? "—" : "#" + paymentId)
+            + detailRow("Session", sessionId == null ? "—" : "#" + sessionId)
+            + detailRow("Candidate", esc(candidateName))
+            + detailRow("Amount", amountPaise == null ? "—" : "₹" + (amountPaise / 100))
+            + detailRow("Provider reason", esc(reason))
+            + detailRow("Next step", awaitingCandidate
+                ? "Waiting for the candidate to submit refund details"
+                : "Ready for a manual transfer — candidate details already on file");
+        String body =
+              para("An automatic refund could not be completed. The refund has been moved to the "
+                 + "manual fallback workflow and the candidate has been notified.")
+            + table(rows)
+            + ctaButton("Open admin console", adminUrl);
+        return shell("Automatic refund failed", body);
+    }
+
     /* ─────────────── building blocks ─────────────── */
+
+    private static String greeting(String name) {
+        return "<p style=\"margin:0 0 16px;font-size:16px;color:" + INK + ";\">Hi " + esc(name) + ",</p>";
+    }
+
+    private static String para(String htmlSafeBody) {
+        return "<p style=\"margin:0 0 16px;font-size:14px;line-height:1.6;color:" + MUTED + ";\">"
+            + htmlSafeBody + "</p>";
+    }
+
+    private static String note(String text) {
+        return "<p style=\"margin:20px 0 0;font-size:13px;line-height:1.6;color:" + MUTED + ";\">"
+            + text + "</p>";
+    }
+
+    private static String table(String rows) {
+        return "<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" "
+            + "style=\"border:1px solid " + LINE + ";border-radius:12px;border-collapse:separate;overflow:hidden;\">"
+            + rows + "</table>";
+    }
+
+    private static String refundTable(Long amountPaise, Long sessionId, String reference, String status) {
+        return table(
+              detailRow("Refund amount", amountPaise == null ? "—" : "₹" + (amountPaise / 100))
+            + detailRow("Session", sessionId == null ? "—" : "#" + sessionId)
+            + detailRow("Refund reference", esc(reference))
+            + detailRow("Status", esc(status)));
+    }
+
 
     private static String shell(String heading, String bodyHtml) {
         return "<!doctype html><html><body style=\"margin:0;padding:0;background:#f1f1ec;\">"

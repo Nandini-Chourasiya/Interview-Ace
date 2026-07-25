@@ -30,20 +30,33 @@ public class RefundHistoryService {
     /** Record a system-initiated refund event (no admin actor). */
     public void recordSystem(Long paymentId, Long userId, long amountPaise, String method,
                              String reference, Status status, String reason) {
-        record(paymentId, userId, amountPaise, method, reference, status, reason, null, null);
+        recordSystem(paymentId, userId, amountPaise, method, reference, status, reason, null);
+    }
+
+    /** Record a system-initiated refund event with a structured cause. */
+    public void recordSystem(Long paymentId, Long userId, long amountPaise, String method,
+                             String reference, Status status, String reason, String reasonCode) {
+        record(paymentId, userId, amountPaise, method, reference, status, reason, reasonCode, null, null);
     }
 
     /** Record an admin-driven refund event; actor read from the security context. */
     public void recordAdmin(Long paymentId, Long userId, long amountPaise, String method,
                             String reference, Status status, String reason) {
+        recordAdmin(paymentId, userId, amountPaise, method, reference, status, reason, null);
+    }
+
+    /** Record an admin-driven refund event with a structured cause. */
+    public void recordAdmin(Long paymentId, Long userId, long amountPaise, String method,
+                            String reference, Status status, String reason, String reasonCode) {
         Long adminId = null; String adminEmail = null;
         try { var p = CurrentUser.get(); adminId = p.id(); adminEmail = p.email(); }
         catch (Exception ignored) { /* no request context */ }
-        record(paymentId, userId, amountPaise, method, reference, status, reason, adminId, adminEmail);
+        record(paymentId, userId, amountPaise, method, reference, status, reason, reasonCode, adminId, adminEmail);
     }
 
     private void record(Long paymentId, Long userId, long amountPaise, String method,
-                        String reference, Status status, String reason, Long adminId, String adminEmail) {
+                        String reference, Status status, String reason, String reasonCode,
+                        Long adminId, String adminEmail) {
         try {
             RefundHistory h = new RefundHistory();
             h.setPaymentId(paymentId);
@@ -53,6 +66,7 @@ public class RefundHistoryService {
             h.setReference(reference);
             h.setStatus(status);
             h.setReason(reason == null ? null : reason.substring(0, Math.min(reason.length(), 500)));
+            h.setReasonCode(reasonCode);
             h.setAdminId(adminId);
             h.setAdminEmail(adminEmail);
             repo.save(h);
@@ -65,7 +79,7 @@ public class RefundHistoryService {
     public List<RefundHistoryDto> forPayment(Long paymentId) {
         return repo.findByPaymentIdOrderByCreatedAtAsc(paymentId).stream()
             .map(h -> new RefundHistoryDto(h.getId(), h.getPaymentId(), h.getUserId(), h.getAmountPaise(),
-                h.getMethod(), h.getReference(), h.getStatus().name(), h.getReason(),
+                h.getMethod(), h.getReference(), h.getStatus().name(), h.getReason(), h.getReasonCode(),
                 h.getAdminEmail(), h.getCreatedAt()))
             .toList();
     }

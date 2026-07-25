@@ -41,7 +41,11 @@ export const LiveRoom = () => {
   const [mic, setMic] = useState(false);
   const [cam, setCam] = useState(false);
   const [tab, setTab] = useState("chat");
-  const [panelOpen, setPanelOpen] = useState(true);
+  // Docked open on desktop as before. On narrow screens the panel overlays the
+  // video, so it starts closed and the toolbar's Panel button opens it.
+  const [panelOpen, setPanelOpen] = useState(
+    () => typeof window === "undefined" || window.innerWidth >= 1024
+  );
   const [code, setCode] = useState("");
   const [chat, setChat] = useState([]);
   const [msg, setMsg] = useState("");
@@ -753,7 +757,8 @@ export const LiveRoom = () => {
         ))}
       </div>
 
-      <div className="flex flex-1 overflow-hidden">
+      {/* `relative` anchors the chat panel when it overlays the video on mobile. */}
+      <div className="relative flex flex-1 overflow-hidden">
         <main className="flex-1 relative overflow-hidden">
           {/* Video grid stays MOUNTED in every view (hidden via CSS in code
               view) — the remote <video> element is the audio sink, so
@@ -848,8 +853,17 @@ export const LiveRoom = () => {
           )}
         </main>
 
+        {/* Mobile: tapping away from the overlaid panel closes it. */}
         {panelOpen && (
-          <aside className="hidden w-[320px] shrink-0 flex-col border-l border-white/10 lg:flex">
+          <div
+            className="absolute inset-0 z-20 bg-black/50 lg:hidden"
+            onClick={() => setPanelOpen(false)}
+            aria-hidden="true"
+          />
+        )}
+
+        {panelOpen && (
+          <aside className="absolute inset-y-0 right-0 z-30 flex w-[min(320px,85vw)] shrink-0 flex-col border-l border-white/10 bg-[#111] lg:static lg:z-auto lg:w-[320px] lg:bg-transparent">
             <div className="flex border-b border-white/10">
               {TABS.map((t) => (
                 <button key={t} onClick={() => setTab(t)} className={cn("flex-1 py-3 eyebrow capitalize transition-colors", tab === t ? "bg-white/5 text-white border-b-2 border-white" : "text-white/50 hover:text-white")}>{t}</button>
@@ -915,7 +929,7 @@ export const LiveRoom = () => {
             <ScreenShare />
           </ToolBtn>
         )}
-        <ToolBtn label="Panel" onClick={() => setPanelOpen((v) => !v)}>
+        <ToolBtn label={panelOpen ? "Hide chat & notes" : "Show chat & notes"} onClick={() => setPanelOpen((v) => !v)}>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/></svg>
         </ToolBtn>
         <div className="mx-2 h-8 w-px bg-white/15" />

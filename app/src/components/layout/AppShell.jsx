@@ -340,8 +340,10 @@ export const AppShell = ({ children, role: roleProp, title, subtitle, action }) 
               {title && title.trim() && <h1 className="text-[18px] font-medium text-ink leading-tight">{title}</h1>}
               {subtitle && subtitle.trim() && <p className="text-[12.5px] text-ink-3">{subtitle}</p>}
             </div>
-            <div className="hidden items-center gap-2 lg:flex relative" ref={popRef}>
-              <button onClick={() => { setSearchOpen((v) => !v); setNotifOpen(false); }} className="pill flex h-9 items-center gap-2 border border-line bg-bg-elevated px-3 text-[12.5px] text-ink-3 hover:border-line-strong transition-colors w-[240px] justify-start">
+            {/* Always visible: the notification bell must stay reachable on every
+                width. Only the wide search field is desktop-only (below). */}
+            <div className="flex items-center gap-2 relative" ref={popRef}>
+              <button onClick={() => { setSearchOpen((v) => !v); setNotifOpen(false); }} className="pill hidden lg:flex h-9 items-center gap-2 border border-line bg-bg-elevated px-3 text-[12.5px] text-ink-3 hover:border-line-strong transition-colors w-[240px] justify-start">
                 <Icon name="search" size={14} />
                 <span>Search anything…</span>
                 <span className="ml-auto eyebrow rounded bg-bg-tinted px-1.5 py-0.5 text-ink-4">⌘K</span>

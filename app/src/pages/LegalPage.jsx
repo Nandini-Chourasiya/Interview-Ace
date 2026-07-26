@@ -2,108 +2,387 @@ import { Link, useLocation } from "react-router-dom";
 import { Logo } from "@/components/ui/Logo";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 
+/**
+ * Content format understood by the renderer below:
+ *   **Text**        — a paragraph that both opens and closes with ** becomes an h2
+ *   lead\n- a\n- b  — a lead line followed by bullet items
+ *   anything else   — a body paragraph
+ *
+ * Sub-headings inside a numbered section are written as the lead line of their
+ * list, so they render at body weight: the renderer has a single heading level
+ * and adding another would mean new typography.
+ *
+ * The bottom legal nav is generated from Object.keys(PAGES) — removing a page
+ * here removes its link everywhere on these pages automatically.
+ */
 const PAGES = {
   "/privacy": {
     title: "Privacy Policy",
-    lastUpdated: "June 1, 2026",
-    content: `InterviewAce ("we", "our", "us") is committed to protecting your personal information. This Privacy Policy explains how we collect, use, and protect your data when you use our platform.
+    lastUpdated: "July 2026",
+    content: `At InterviewAce ("we", "our", or "us"), we value your privacy and are committed to protecting your personal information. This Privacy Policy explains what information we collect, how we use it, when we share it, and the choices you have while using our platform.
 
-**Data We Collect**
-- Account information: name, email address, and optional profile details you provide during onboarding.
-- Interview session data: your responses to AI interview questions and reports generated.
-- Usage data: pages visited, features used, and session metadata to improve the platform.
-- Payment information: processed securely via Razorpay — we do not store card details.
+By using InterviewAce, you agree to the practices described in this Privacy Policy.
 
-**How We Use Your Data**
-- To provide, personalize, and improve our services.
-- To generate AI interview reports and match you with professionals.
-- To send session reminders and product updates (you can opt out at any time).
-- To prevent fraud and ensure platform security.
+**1. Information We Collect**
 
-**Data Sharing**
-We do not sell your data. We share data only with:
-- Verified professionals when you book a session (limited to what's needed for the session).
-- Service providers (hosting, payment processing) under data processing agreements.
-- Law enforcement, if required by applicable law.
+To provide and improve our services, we may collect the following information:
 
-**Your Rights**
-You may request access to, correction of, or deletion of your personal data at any time by emailing privacy@interviewace.in.
+Account Information
+- Full name
+- Email address
+- Profile information you choose to provide
 
-**Cookies**
-We use essential cookies for authentication and preferences. You can control non-essential cookies in your browser settings.
+Resume & Career Information
 
-**Contact**
-Questions? Email us at privacy@interviewace.in or write to: InterviewAce, Bengaluru, Karnataka, India — 560001.`,
+If you upload a resume, we may use it to personalise interview questions, generate interview reports, and recommend relevant interview experiences.
+
+Interview Data
+
+During interviews, we may collect:
+- Your interview responses
+- AI-generated feedback and reports
+- Interview scores
+- Session history
+- Interview preferences
+
+Professional Session Information
+
+If you book a professional mock interview, we may collect booking details required to schedule and manage the session.
+
+Usage Information
+
+To improve the platform, we may collect technical information such as:
+- Browser type
+- Device information
+- Pages visited
+- Session duration
+- Feature usage
+- General performance analytics
+
+Payment Information
+
+Payments are securely processed through Razorpay. InterviewAce does not store your debit card, credit card, UPI PIN, CVV, or banking information.
+
+**2. How We Use Your Information**
+
+We use your information to:
+- Create and manage your account
+- Personalise interview experiences
+- Generate AI interview reports
+- Schedule and manage professional interview sessions
+- Improve platform performance and user experience
+- Provide customer support
+- Detect abuse, fraud, or security issues
+- Communicate important service updates
+
+We do not sell your personal information.
+
+**3. Sharing Your Information**
+
+We only share information when necessary to operate the platform. Your information may be shared with:
+
+Verified Professionals
+
+If you book a professional mock interview, limited information required for conducting the session may be shared with the assigned interviewer.
+
+Trusted Service Providers
+
+We work with trusted third-party providers for services such as:
+- Authentication
+- Cloud hosting
+- AI processing
+- Payment processing
+- Email delivery
+
+These providers only receive the information necessary to perform their services.
+
+Legal Requirements
+
+We may disclose information if required by applicable law or to protect the safety, rights, or security of our users and platform.
+
+**4. Data Security**
+
+We take reasonable technical and organisational measures to protect your information against unauthorised access, loss, misuse, or disclosure.
+
+While we work to keep your data secure, no online platform can guarantee absolute security.
+
+**5. Data Retention**
+
+We retain your information only for as long as necessary to provide our services, comply with legal obligations, resolve disputes, and improve the platform.
+
+You may request deletion of your account and associated personal data by contacting us.
+
+**6. Your Rights**
+
+Depending on applicable laws, you may have the right to:
+- Access your personal information
+- Correct inaccurate information
+- Request deletion of your account and data
+- Withdraw consent where applicable
+
+To make a request, contact us using the email address provided below.
+
+**7. Cookies**
+
+InterviewAce uses essential cookies and similar technologies to:
+- Keep you signed in
+- Remember your preferences
+- Improve platform performance
+- Maintain security
+
+For more information, please refer to our Cookie Policy.
+
+**8. Third-Party Services**
+
+InterviewAce integrates with trusted third-party services to operate certain features, including authentication, payment processing, analytics, and AI-powered interview experiences.
+
+Each provider processes information according to its own privacy practices.
+
+**9. Children's Privacy**
+
+InterviewAce is intended for students, developers, and professionals preparing for technical interviews.
+
+It is not designed for children under the minimum age permitted by applicable law.
+
+**10. Changes to This Policy**
+
+We may update this Privacy Policy from time to time.
+
+When significant changes are made, the updated version will be published on this page with a revised Last Updated date.
+
+**11. Contact Us**
+
+If you have any questions about this Privacy Policy or your personal information, you can contact us at:
+
+Email: interviewacee@gmail.com`,
   },
   "/terms": {
     title: "Terms of Service",
-    lastUpdated: "June 1, 2026",
-    content: `By using InterviewAce, you agree to these Terms of Service. Please read them carefully.
+    lastUpdated: "July 2026",
+    content: `Welcome to InterviewAce ("we", "our", or "us"). These Terms of Service ("Terms") govern your access to and use of the InterviewAce platform, including our website, AI interview tools, professional interview sessions, and related services.
 
-**Acceptance**
-By creating an account or using our platform, you accept these terms. If you disagree, do not use the platform.
+By creating an account or using InterviewAce, you agree to these Terms. If you do not agree, please do not use the platform.
 
-**Your Account**
-You are responsible for maintaining the security of your account. Do not share your password. Notify us immediately of any unauthorized use at security@interviewace.in.
+**1. Eligibility**
 
-**Permitted Use**
-You may use InterviewAce for legitimate interview practice. You may not:
-- Attempt to reverse-engineer or scrape the platform.
-- Use the AI interview system to generate harmful content.
-- Misrepresent yourself as a verified professional.
-- Harass other users in stranger matching or community spaces.
+You must be legally permitted to use online services in your jurisdiction.
 
-**Professional Sessions**
-Sessions between developers and professionals are independent transactions. InterviewAce facilitates payment via Razorpay but is not a party to the engagement. Refund requests are handled case-by-case — email support@interviewace.in.
+By creating an account, you confirm that the information you provide is accurate and that you are responsible for maintaining the security of your account.
 
-**Intellectual Property**
-Your interview responses and reports are yours. Platform content (design, code, prompts) belongs to InterviewAce.
+**2. Your Account**
 
-**Limitation of Liability**
-InterviewAce is provided "as is". We are not liable for any indirect, incidental, or consequential damages arising from use of the platform.
+You are responsible for:
+- Keeping your login credentials secure
+- Maintaining accurate account information
+- All activity performed through your account
 
-**Changes**
-We may update these terms. We'll notify you via email for material changes. Continued use after changes constitutes acceptance.
+If you believe your account has been accessed without your permission, please contact us immediately at interviewacee@gmail.com.
 
-**Contact**
-Legal queries: legal@interviewace.in`,
+**3. Acceptable Use**
+
+InterviewAce is designed to help developers prepare for technical interviews.
+
+When using the platform, you agree not to:
+- Attempt to gain unauthorised access to any part of the platform
+- Reverse engineer, copy, scrape, or exploit the platform or its content
+- Upload malicious software or interfere with platform security
+- Impersonate another user, mentor, or organisation
+- Harass, abuse, threaten, or intimidate other users
+- Use InterviewAce for unlawful or fraudulent activities
+- Disrupt or attempt to disrupt the normal operation of the platform
+
+We reserve the right to suspend or terminate accounts that violate these Terms.
+
+**4. AI Interview Services**
+
+InterviewAce provides AI-powered mock interviews to help users practise technical and behavioural interview skills. InterviewAce uses AI to generate interview questions, analyse responses, and provide personalised feedback.
+
+AI-generated questions, evaluations, and reports are intended for educational and practice purposes only.
+
+While we continuously improve our AI systems, AI-generated content may occasionally contain inaccuracies or incomplete information.
+
+InterviewAce is intended as a practice platform and does not guarantee interview success, job offers, or employment outcomes.
+
+**5. Professional Mock Interviews**
+
+Users may choose to book mock interviews with verified professionals through the platform.
+
+Professionals available on InterviewAce are reviewed before joining the platform. While we make reasonable efforts to verify their background and experience, InterviewAce does not endorse individual opinions, interview advice, or career guidance provided during professional sessions.
+
+InterviewAce facilitates:
+- Session scheduling
+- Booking management
+- Payment processing
+
+Professionals conduct interviews independently.
+
+InterviewAce is not responsible for:
+- Hiring decisions
+- Career advice provided by professionals
+- Employment outcomes
+- Individual opinions expressed during sessions
+
+**6. Payments & Refunds**
+
+Payments for professional sessions are securely processed through Razorpay.
+
+InterviewAce does not store your debit card, credit card, or banking information.
+
+Refund requests are reviewed according to our cancellation and refund policy and may depend on the circumstances of the booking.
+
+**7. Intellectual Property**
+
+Unless otherwise stated, InterviewAce owns all rights to the platform, including its:
+- Branding
+- Logo
+- Design
+- Source code
+- User interface
+- AI prompts
+- Content created by InterviewAce
+
+Your personal interview responses, uploaded resumes, and profile information remain yours.
+
+By using InterviewAce, you grant us permission to process your submitted content solely for providing and improving our services.
+
+**8. Privacy**
+
+Your privacy is important to us.
+
+Our collection and use of personal information are described in our Privacy Policy, which forms part of these Terms.
+
+**9. Service Availability**
+
+We strive to keep InterviewAce available and reliable.
+
+However, we do not guarantee uninterrupted or error-free service.
+
+The platform may occasionally be unavailable due to:
+- Maintenance
+- Security updates
+- Technical issues
+- Third-party service outages
+
+**10. Limitation of Liability**
+
+InterviewAce is provided on an "as is" and "as available" basis.
+
+To the maximum extent permitted by applicable law, InterviewAce shall not be liable for any indirect, incidental, special, or consequential damages arising from your use of the platform.
+
+Nothing in these Terms limits any rights that cannot legally be excluded under applicable law.
+
+**11. Suspension or Termination**
+
+We may suspend or terminate your account if:
+- These Terms are violated
+- Fraudulent or abusive activity is detected
+- Continued access poses a security risk
+- Required by law
+
+You may stop using InterviewAce at any time.
+
+**12. Changes to These Terms**
+
+We may update these Terms from time to time to reflect improvements to the platform or changes in legal requirements.
+
+When significant updates are made, the revised version will be published on this page with an updated Last Updated date.
+
+Continued use of InterviewAce after the updated Terms become effective constitutes acceptance of the revised Terms.
+
+**13. Contact Us**
+
+If you have questions about these Terms, please contact us at:
+
+Email: interviewacee@gmail.com`,
   },
   "/cookies": {
     title: "Cookie Policy",
-    lastUpdated: "June 1, 2026",
-    content: `InterviewAce uses cookies and similar technologies to make the platform work and to improve your experience.
+    lastUpdated: "July 2026",
+    content: `InterviewAce uses cookies and similar technologies to ensure the platform functions correctly, remembers your preferences, and helps us improve your experience.
 
-**Essential Cookies**
-Required for authentication, session management, and security. Cannot be disabled.
+By continuing to use InterviewAce, you agree to the use of cookies as described in this Cookie Policy.
 
-**Preference Cookies**
-Store your theme (light/dark) and other UI settings.
+**1. What Are Cookies?**
 
-**Analytics Cookies**
-Help us understand how the platform is used so we can improve it. These are anonymized and aggregated.
+Cookies are small text files stored on your device when you visit a website. They help websites recognise your browser, remember your preferences, and improve overall functionality.
 
-**Managing Cookies**
-You can disable non-essential cookies in your browser settings at any time. Note that disabling essential cookies will break authentication.
+InterviewAce uses cookies only where necessary to provide a secure and reliable experience.
 
-Questions? Email privacy@interviewace.in.`,
-  },
-  "/disclosures": {
-    title: "Disclosures",
-    lastUpdated: "June 1, 2026",
-    content: `**AI-Generated Content**
-InterviewAce uses large language models (Google Gemini and Anthropic Claude) to generate interview questions, evaluate responses, and produce reports. AI output may contain inaccuracies. Reports are intended as practice feedback, not professional career advice.
+**2. How We Use Cookies**
 
-**Professional Verification**
-Professionals on the platform have been verified via LinkedIn profile review and a paid bench test. Verification does not constitute an endorsement of any individual's advice or opinions.
+We use cookies to:
+- Keep you signed in securely
+- Remember your theme and interface preferences
+- Maintain your session while using the platform
+- Improve performance and user experience
+- Understand how users interact with InterviewAce so we can improve future features
 
-**Payment Processing**
-Payments are processed by Razorpay. InterviewAce does not store card or bank account details. Razorpay's terms and privacy policy apply to payment processing.
+We do not use cookies to sell your personal information.
 
-**Affiliate Disclosure**
-InterviewAce does not currently participate in affiliate programs.
+**3. Types of Cookies We Use**
 
-**Contact**
-disclosures@interviewace.in`,
+Essential Cookies
+
+These cookies are required for the platform to function properly. They support:
+- User authentication
+- Session management
+- Security
+- Fraud prevention
+
+Without these cookies, certain features of InterviewAce may not work correctly.
+
+Preference Cookies
+
+These cookies remember your personal settings, such as:
+- Light or dark theme
+- Language preferences
+- Other interface customisations
+
+This allows InterviewAce to provide a more personalised experience.
+
+Analytics Cookies
+
+Analytics cookies help us understand how the platform is used. For example, they may help us understand:
+- Which features are used most often
+- Which pages receive the most visits
+- General performance trends
+- Areas where users experience difficulties
+
+Where possible, this information is collected in an aggregated or anonymised form and is used only to improve InterviewAce.
+
+**4. Browser Storage**
+
+In addition to cookies, InterviewAce may use browser storage technologies such as Local Storage to remember certain user preferences and improve your experience.
+
+These technologies do not store sensitive payment information.
+
+**5. Managing Cookies**
+
+Most web browsers allow you to:
+- View stored cookies
+- Delete existing cookies
+- Block future cookies
+- Configure cookie preferences
+
+Please note that disabling essential cookies may prevent some features of InterviewAce from functioning correctly, including authentication and session management.
+
+**6. Third-Party Services**
+
+Some third-party services integrated with InterviewAce, such as authentication, analytics, payment processing, or AI services, may use their own cookies or similar technologies.
+
+These services operate according to their own privacy and cookie policies.
+
+**7. Updates to This Policy**
+
+We may update this Cookie Policy from time to time to reflect platform improvements, new features, or legal requirements.
+
+When changes are made, the "Last Updated" date at the top of this page will be revised.
+
+**8. Contact Us**
+
+If you have any questions about this Cookie Policy or how InterviewAce uses cookies, please contact us at:
+
+Email: interviewacee@gmail.com`,
   },
 };
 

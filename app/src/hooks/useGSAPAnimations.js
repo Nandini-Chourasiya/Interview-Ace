@@ -103,25 +103,43 @@ export const useGSAPAnimations = () => {
         // ─── 6. Horizontal marquee speed boost on scroll ────────────
         // handled by CSS
 
-        // ─── 7. Mission text word-by-word highlight ─────────────────
+        // ─── 7. Mission text word-by-word reveal ────────────────────
+        // Plays once on entry rather than scrubbing with the scrollbar: the
+        // scrubbed version only animated while the wheel was moving, so anyone
+        // who scrolled past in one flick saw a static paragraph.
         const missionText = document.querySelector(".mission-words");
         if (missionText) {
           const words = missionText.querySelectorAll(".w");
-          gsap.from(words, {
-            opacity: 0.18,
-            duration: 0.3,
-            stagger: {
-              each: 0.04,
-              from: "start",
-            },
-            ease: "none",
-            scrollTrigger: {
-              trigger: missionText,
-              start: "top 75%",
-              end: "bottom 55%",
-              scrub: 1.2,
-            },
+          const tl = gsap.timeline({
+            scrollTrigger: { trigger: missionText, start: "top 85%", once: true },
           });
+          // The lift sits on the paragraph, not the words: .w is display:inline
+          // and inline boxes ignore transforms, so a per-word y would no-op.
+          //
+          // immediateRender:false is load-bearing. A `from` tween otherwise
+          // applies its start state the moment it's built — which parked the
+          // paragraph at opacity:0 on page load and left the whole thesis
+          // invisible until (and unless) the ScrollTrigger fired.
+          tl.from(missionText, {
+            y: 16,
+            opacity: 0,
+            duration: 0.6,
+            ease: "power3.out",
+            immediateRender: false,
+            clearProps: "y,opacity",
+          });
+          // `amount` spreads the whole stagger across every word, so the ripple
+          // finishes in a fixed ~350ms no matter how long the copy gets.
+          // Floor of 0.18 opacity — never fully invisible, so the text is
+          // readable even mid-animation.
+          tl.from(words, {
+            opacity: 0.18,
+            duration: 0.4,
+            stagger: { amount: 0.35, from: "start" },
+            ease: "power2.out",
+            immediateRender: false,
+            clearProps: "opacity",
+          }, 0.08);
         }
 
         // ─── 8. Testimonial cards cascade ───────────────────────────

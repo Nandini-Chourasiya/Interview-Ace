@@ -2,18 +2,26 @@ import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/Button";
 import { MetaTag } from "@/components/ui/MetaTag";
 
-const words1 = "Most developers practice in isolation, get no real feedback, and walk into interviews unprepared.".split(" ");
-const words2 = "InterviewAce is the practice loop you don't get from LeetCode, ChatGPT, or your one mentor friend. AI interviews 24/7, verified senior engineers when you're ready for the real thing, and anonymous peers when you need to feel the nerves before they count.".split(" ");
+// Two halves of one flowing statement: the problem in full-contrast ink, the
+// answer in ink-3. Keeping them as two word arrays (rather than two <p>s)
+// preserves the existing per-word reveal and the section's layout untouched.
+const words1 = "Most developers prepare for interviews alone. They solve coding problems, read interview experiences, and watch tutorials—but rarely get realistic interview practice.".split(" ");
+const words2 = "InterviewAce brings everything together in one place: AI interviews for daily practice, experienced engineers for expert feedback, and peer mock interviews that help you build confidence before the real interview.".split(" ");
 
 export const Mission = () => {
+  // id="mission" is the footer's "Our Mission" target — this section *is* the
+  // mission statement, so the link resolves to real content, not a stub page.
   return (
-    <section className="px-6 py-24 lg:px-10 lg:py-32">
+    <section id="mission" className="px-6 py-24 lg:px-10 lg:py-32">
       <div className="mx-auto grid max-w-[1400px] grid-cols-1 gap-12 lg:grid-cols-12">
         <div className="lg:col-span-2">
           <MetaTag>The thesis</MetaTag>
         </div>
         <div className="lg:col-span-8">
-          <p className="mission-words display text-[24px] leading-[1.25] sm:text-[30px] lg:text-[34px]">
+          {/* Caps the measure without touching the grid: the column is still
+              col-span-8, the line just wraps earlier. At the full 884px this
+              ran to ~60 characters a line, past comfortable reading length. */}
+          <p className="mission-words display text-[24px] leading-[1.25] sm:text-[30px] lg:max-w-[760px] lg:text-[34px]">
             {words1.map((w, i) => (
               <span key={`a${i}`} className="w">{w}{" "}</span>
             ))}

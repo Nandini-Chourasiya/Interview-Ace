@@ -19,8 +19,11 @@ export const CTA = () => {
               </h2>
             </div>
             <div className="flex flex-col justify-end lg:col-span-4">
+              {/* No plan or quota promises here while pricing is still being
+                  decided — the numbers this used to name weren't enforced
+                  anywhere, and the Pricing section that backed them is gone. */}
               <p className="mb-6 text-[16px] leading-[1.55] text-black/75">
-                Sign up free. No card. First three AI interviews and one professional session every month — forever.
+                Create an account and start with an AI interview today. No card required.
               </p>
               <div className="flex flex-wrap items-center gap-3">
                 <Link to="/signup">

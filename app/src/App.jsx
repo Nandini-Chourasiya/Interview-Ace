@@ -142,7 +142,6 @@ export default function App() {
                 <Route path="/privacy"     element={<LegalPage />} />
                 <Route path="/terms"       element={<LegalPage />} />
                 <Route path="/cookies"     element={<LegalPage />} />
-                <Route path="/disclosures" element={<LegalPage />} />
 
                 {/* ── 404 ────────────────────────────────────────────────── */}
                 <Route path="*" element={<NotFound />} />

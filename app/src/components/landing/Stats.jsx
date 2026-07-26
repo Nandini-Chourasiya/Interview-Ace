@@ -57,9 +57,13 @@ export const Stats = () => {
 
   if (!stats) return null;
 
+  // Every figure is a live count from /api/public/stats — never a hand-written
+  // number. `professionals` is countByRole(PROFESSIONAL), which includes pros
+  // still awaiting review, so the label says "registered" rather than
+  // "verified": the old wording claimed a check the number doesn't reflect.
   const items = [
     { label: "Developers practicing", value: stats.developers || 0, suffix: "" },
-    { label: "Verified professionals", value: stats.professionals || 0, suffix: "" },
+    { label: "Professionals registered", value: stats.professionals || 0, suffix: "" },
     { label: "Mock sessions completed", value: stats.sessionsCompleted || 0, suffix: "" },
   ].filter((s) => s.value > 0);
 
@@ -75,7 +79,7 @@ export const Stats = () => {
             <header className="lg:col-span-4">
               <MetaTag className="text-[#fafaf7]/60">By the numbers</MetaTag>
               <h2 className="display mt-4 text-[36px] leading-[1.02] lg:text-[52px]">
-                Early numbers.<br />The loop is just starting.
+                Growing every week.<br />Built with early adopters.
               </h2>
             </header>
             <div className="grid grid-cols-2 gap-x-8 gap-y-10 lg:col-span-8 lg:grid-cols-2">

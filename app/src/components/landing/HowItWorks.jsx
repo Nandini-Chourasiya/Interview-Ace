@@ -10,7 +10,7 @@ const FLOWS = {
     { n: "04", t: "Repeat until ready", d: "Streaks, XP, leaderboard rank. The loop you don't get from passive practice." },
   ],
   professional: [
-    { n: "01", t: "Apply & get verified", d: "LinkedIn, current employer, paid bench test. We reject ~60% of applicants." },
+    { n: "01", t: "Apply & get verified", d: "Share your profile, current employer, and domain experience. Every application is reviewed before approval." },
     { n: "02", t: "Set your terms", d: "Hourly rate, weekly availability, domains you'll interview in." },
     { n: "03", t: "Accept the right requests", d: "Filtered queue. You see who's applying and why before you commit." },
     { n: "04", t: "Earn and build reputation", d: "Razorpay payouts after every session. Reviews and ratings build your bench." },

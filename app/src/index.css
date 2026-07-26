@@ -467,7 +467,13 @@ body {
 }
 
 /* ============ Letter stagger (for character reveals) ============ */
-.letter-stagger > span {
+/* Words are unbreakable; only the spaces between them are break opportunities.
+   Without this the per-character inline-blocks below let a line break land
+   inside a word. */
+.letter-stagger .word {
+  white-space: nowrap;
+}
+.letter-stagger .char {
   display: inline-block;
   opacity: 0;
   transform: translateY(0.5em);
@@ -476,7 +482,7 @@ body {
   transition-delay: calc(var(--i, 0) * 28ms);
   will-change: opacity, transform;
 }
-.letter-stagger.is-in > span {
+.letter-stagger.is-in .char {
   opacity: 1;
   transform: translateY(0);
 }
@@ -701,6 +707,18 @@ body {
   backdrop-filter: blur(8px);
 }
 .modal-panel { animation: modalIn 380ms var(--ease-out-quart) both; }
+
+/* Small anchored popovers. Deliberately quicker and lighter than modalIn above:
+   a 380ms blur-in reads as heavy on a 280px panel that opens next to the
+   cursor. Scale stays close to 1 so the text never visibly reflows. */
+@keyframes popoverIn {
+  from { opacity: 0; transform: scale(0.96) translateY(4px); }
+  to   { opacity: 1; transform: scale(1) translateY(0); }
+}
+.anim-popover-in {
+  animation: popoverIn 180ms var(--ease-out-quart) both;
+  transform-origin: bottom left;
+}
 @keyframes modalFade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes modalIn {
   from { opacity: 0; transform: scale(0.94) translateY(8px); filter: blur(4px); }

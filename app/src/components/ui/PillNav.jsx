@@ -6,9 +6,9 @@ import { ThemeToggle } from "./ThemeToggle";
 import { cn } from "@/lib/cn";
 
 const NAV_LINKS = [
-  { label: "Work", href: "#features" },
+  { label: "Features", href: "#features" },
   { label: "How it works", href: "#how" },
-  { label: "Pricing", href: "#pricing" },
+  { label: "FAQ", href: "#faq" },
 ];
 
 const smoothScrollTo = (href) => (e) => {
@@ -55,7 +55,9 @@ export const PillNav = () => {
             ref={navRef}
             onMouseLeave={clearHover}
             className={cn(
-              "pill relative hidden items-center gap-1 border bg-bg/80 backdrop-blur-xl transition-all duration-280 lg:flex",
+              // gap-2 + the items' px-5 widen the pill horizontally only; py-2
+              // on each item is untouched, so the nav height is unchanged.
+              "pill relative hidden items-center gap-2 border bg-bg/80 backdrop-blur-xl transition-all duration-280 lg:flex",
               scrolled ? "border-line-strong shadow-[0_8px_30px_-12px_rgba(0,0,0,0.18)]" : "border-line"
             )}
           >
@@ -75,24 +77,18 @@ export const PillNav = () => {
                 href={link.href}
                 onClick={smoothScrollTo(link.href)}
                 onMouseEnter={updateHover}
-                className="eyebrow relative rounded-full px-4 py-2 text-ink-3 transition-colors duration-200 hover:text-ink"
+                className="eyebrow relative rounded-full px-5 py-2 text-ink-3 transition-colors duration-200 hover:text-ink"
               >
                 {link.label}
               </a>
             ))}
+            {/* Sign in is the last item: its px-5 mirrors the first link's, so
+                the pill stays symmetric without any extra edge padding. */}
             <Link to="/login" onMouseEnter={updateHover}>
-              <span className="eyebrow relative rounded-full px-4 py-2 text-ink-3 transition-colors hover:text-ink block">
+              <span className="eyebrow relative rounded-full px-5 py-2 text-ink-3 transition-colors hover:text-ink block">
                 Sign in
               </span>
             </Link>
-            <span
-              className="ml-2 flex items-center gap-1.5 border-l border-line pl-3 pr-2 text-[10.5px] text-ink-3 cursor-help"
-              title="Platform is live — private beta, India"
-              aria-label="Platform status: live"
-            >
-              <span className="h-1.5 w-1.5 rounded-full bg-success anim-pulse-dot" />
-              <span className="font-mono uppercase tracking-[0.04em]">LIVE</span>
-            </span>
           </nav>
 
           <div className="hidden items-center gap-2 lg:flex">

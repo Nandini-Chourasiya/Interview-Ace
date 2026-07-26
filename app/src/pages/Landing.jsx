@@ -8,7 +8,9 @@ import { Mission } from "@/components/landing/Mission";
 import { Features } from "@/components/landing/Features";
 import { HowItWorks } from "@/components/landing/HowItWorks";
 import { Stats } from "@/components/landing/Stats";
-import { Pricing } from "@/components/landing/Pricing";
+// Pricing intentionally not rendered — the pricing model isn't ready for
+// launch. components/landing/Pricing.jsx is left in place, unreferenced, so it
+// can be re-enabled by restoring this import and the <Pricing /> below.
 import { FAQ } from "@/components/landing/FAQ";
 import { CTA } from "@/components/landing/CTA";
 import { Footer } from "@/components/landing/Footer";
@@ -29,7 +31,6 @@ export const Landing = () => {
       <Features />
       <HowItWorks />
       <Stats />
-      <Pricing />
       <FAQ />
       <CTA />
       <Footer />

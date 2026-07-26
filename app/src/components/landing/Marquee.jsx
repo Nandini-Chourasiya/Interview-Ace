@@ -1,14 +1,19 @@
-const COMPANIES = [
-  "STRIPE", "LINEAR", "VERCEL", "NOTION", "FIGMA", "ANTHROPIC",
-  "CLOUDFLARE", "DATADOG", "ROBINHOOD", "PLAID", "RAMP", "HUGGING FACE",
+// Practice categories, not company names. Naming real companies here implied an
+// affiliation that doesn't exist; these describe what a user can actually
+// practise, which is both accurate and more useful.
+const CATEGORIES = [
+  "Data Structures & Algorithms", "Low-Level Design", "High-Level System Design",
+  "Backend Engineering", "Frontend Engineering", "Machine Learning",
+  "Database Design", "Behavioural Interviews", "API Design",
+  "Object-Oriented Design", "DevOps & Cloud", "Product Thinking",
 ];
 
 export const Marquee = () => {
-  const doubled = [...COMPANIES, ...COMPANIES];
+  const doubled = [...CATEGORIES, ...CATEGORIES];
   return (
     <section className="overflow-hidden border-y border-line py-6">
       <div className="mx-auto mb-6 max-w-[1400px] px-6 lg:px-10">
-        <p className="eyebrow text-ink-3">Developers practicing here interview at</p>
+        <p className="eyebrow text-ink-3">Interview formats inspired by real hiring processes.</p>
       </div>
       <div className="marquee-pausable relative">
         <div className="anim-marquee flex gap-14 whitespace-nowrap">

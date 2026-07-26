@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
-import { MetaTag } from "@/components/ui/MetaTag";
 import { Button } from "@/components/ui/Button";
 import { FlipWords } from "@/components/ui/FlipWords";
 import { SplitText } from "@/components/ui/SplitText";
@@ -34,14 +33,6 @@ export const Hero = () => {
   return (
     <section className="hero-section relative px-6 pb-12 pt-6 lg:px-10 lg:pb-20 lg:pt-10">
       <div className="mx-auto max-w-[1400px]">
-        <div className="mb-6 flex items-center justify-between gap-4">
-          <MetaTag>
-            <span className="inline-block h-1.5 w-1.5 rounded-full bg-success anim-pulse-dot" />
-            Now in private beta · India
-          </MetaTag>
-          <MetaTag>v0.1 — May 2026</MetaTag>
-        </div>
-
         <div
           className="hero-card relative h-[58vh] min-h-[420px] w-full overflow-hidden rounded-3xl transition-colors duration-700 ease-[var(--ease-in-out-quart)]"
           style={{ background: scene.bg, color: scene.ink }}
@@ -91,21 +82,24 @@ export const Hero = () => {
         </div>
 
         <div className="mt-12 grid grid-cols-1 gap-10 lg:mt-16 lg:grid-cols-12 lg:gap-16">
-          <h1 className="display-xl col-span-1 text-[44px] sm:text-[56px] lg:col-span-7 lg:text-[88px]">
-            <SplitText text="Practice " />
+          {/* Stepped down from 44/56/88 — the longer headline needs more lines
+              than the original two, and this keeps the block closer to its
+              former height. Weight, tracking and line-height are untouched. */}
+          <h1 className="display-xl col-span-1 text-[38px] sm:text-[48px] lg:col-span-7 lg:text-[72px]">
+            <SplitText text="Practice like the interview is " />
             <FlipWords
-              words={["smarter.", "sharper.", "harder.", "faster."]}
+              words={["real.", "live.", "timed.", "graded."]}
               colors={["var(--color-brand-emerald)", "var(--color-brand-coral)", "var(--color-brand-violet)", "var(--color-brand-emerald)"]}
             />
             <br />
-            <span className="text-ink-3"><SplitText text="Land the job." stagger={32} /></span>
+            <span className="text-ink-3"><SplitText text="Walk into the real one ready." stagger={32} /></span>
           </h1>
 
           <div data-reveal style={{ "--reveal-delay": "120ms" }} className="col-span-1 flex flex-col justify-end lg:col-span-5">
             <p className="text-[17px] leading-[1.6] text-ink-2 lg:text-[18px]">
-              InterviewAce is the practice loop developers don&rsquo;t get anywhere else.
-              Mock interviews with AI, real senior engineers, and anonymous peers — with
-              feedback sharp enough to actually change how you answer.
+              Practice technical interviews with AI, experienced engineers, and real peers.
+              Get detailed feedback, improve every round, and walk into your next interview
+              with confidence.
             </p>
             <div className="mt-6 flex flex-wrap items-center gap-3">
               <Link to="/signup">

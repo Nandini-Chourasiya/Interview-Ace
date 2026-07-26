@@ -3,7 +3,9 @@ import { useTilt } from "@/hooks/useTilt";
 
 const CARDS = [
   { tag: "AI", title: "Interviewer that doesn't get tired.", desc: "An AI interviewer, available 24/7. Follows up when you're shallow.", color: "var(--color-brand-lime)", ink: "#0a0a0a", icon: "✦", rotate: -5, lift: 18 },
-  { tag: "PROS", title: "Real engineers from companies you want to work at.", desc: "Verified senior engineers. Book a 45-min mock.", color: "var(--color-brand-navy)", ink: "#fafaf7", icon: "▲", rotate: 0, lift: 0 },
+  // Durations must match BookingFlow's DURATIONS (30/45/60) — the booking page
+  // offers no 90-minute slot, so advertising one would be a promise we break.
+  { tag: "PROS", title: "Real engineers from companies you want to work at.", desc: "Verified senior engineers. Book 30, 45, or 60-minute mock interviews tailored to your goals.", color: "var(--color-brand-navy)", ink: "#fafaf7", icon: "▲", rotate: 0, lift: 0 },
   { tag: "STRANGER", title: "Two strangers. One problem.", desc: "Closest thing to real interview anxiety. ~30s match.", color: "var(--color-brand-peach)", ink: "#0a0a0a", icon: "↔", rotate: 5, lift: 18 },
 ];
 

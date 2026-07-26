@@ -19,22 +19,16 @@ const initials = (n) => {
   return p.length === 1 ? p[0].slice(0, 2).toUpperCase() : (p[0][0] + p[p.length - 1][0]).toUpperCase();
 };
 
-// Must match the domain options professionals pick during onboarding —
-// otherwise filters can never match any real record.
-const DOMAINS = ["Frontend", "Backend", "Full-stack", "Mobile", "DevOps", "ML/AI", "Data", "Systems", "Product", "Design"];
 const SORTS = ["Top rated", "Price ↑", "Price ↓", "Most reviewed"];
 
 export const Professionals = () => {
   const [search, setSearch] = useState("");
-  const [domains, setDomains] = useState([]);
   const [ratingRange, setRatingRange] = useState(null); // [min, max] bucket, or null for any
   const [sort, setSort] = useState("Top rated");
   const [pros, setPros] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [reloadKey, setReloadKey] = useState(0);
-
-  const toggleDomain = (d) => setDomains((arr) => arr.includes(d) ? arr.filter((x) => x !== d) : [...arr, d]);
 
   // Fetch on mount + when query params change. Debounce search.
   useEffect(() => {
@@ -43,12 +37,11 @@ export const Professionals = () => {
     const t = setTimeout(async () => {
       try {
         const params = new URLSearchParams();
-        if (domains.length === 1) params.set("domain", domains[0]);
         // Rating is now a bucket (e.g. 3–4); send its lower bound as the
         // server-side pre-filter and apply the precise range client-side.
         if (ratingRange) params.set("minRating", String(ratingRange[0]));
-        // Name/skill search runs client-side (see `filtered`) so skills are
-        // searchable too — the backend `q` only matches names.
+        // Name/skill/domain search runs client-side (see `filtered`) so all
+        // three fields are searchable — the backend `q` only matches names.
         params.set("size", "50");
         const res = await api.get(`/api/professionals?${params}`);
         if (cancelled) return;
@@ -82,7 +75,7 @@ export const Professionals = () => {
       }
     }, 250);
     return () => { cancelled = true; clearTimeout(t); };
-  }, [domains, ratingRange, reloadKey]);
+  }, [ratingRange, reloadKey]);
 
   // Live presence: the backend broadcasts { userId, online } whenever a
   // professional connects or disconnects. Reflect it immediately so "Online
@@ -101,20 +94,21 @@ export const Professionals = () => {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     let list = pros.filter((p) => {
-      // Multiple selected domains can't be sent server-side (single param) —
-      // apply them client-side so 2+ chips still narrow the results.
-      if (domains.length > 1 && !domains.includes(p.domain)) return false;
       // Rating buckets are [lo, hi) — but the top bucket includes a perfect 5.0.
       if (ratingRange) {
         const [lo, hi] = ratingRange;
         const within = hi >= 5 ? p.rating >= lo && p.rating <= hi : p.rating >= lo && p.rating < hi;
         if (!within) return false;
       }
-      // Search matches the name OR any skill (the placeholder promises both).
+      // One search box across name OR skill OR domain — a match on any field
+      // is a hit. Domain lives here rather than in a separate sidebar filter,
+      // so "Frontend" finds Frontend professionals the same way "Java" finds
+      // Java skills. Case-insensitive substring, so partials work too.
       if (q) {
         const inName = p.name?.toLowerCase().includes(q);
         const inSkill = p.skills.some((s) => s.toLowerCase().includes(q));
-        if (!inName && !inSkill) return false;
+        const inDomain = p.domain?.toLowerCase().includes(q);
+        if (!inName && !inSkill && !inDomain) return false;
       }
       return true;
     });
@@ -123,25 +117,16 @@ export const Professionals = () => {
     if (sort === "Price ↓") list.sort((a, b) => b.rate - a.rate);
     if (sort === "Most reviewed") list.sort((a, b) => b.reviews - a.reviews);
     return list;
-  }, [pros, domains, ratingRange, sort, search]);
+  }, [pros, ratingRange, sort, search]);
 
-  const hasFilters = domains.length > 0 || ratingRange != null || search.trim().length > 0;
+  const hasFilters = ratingRange != null || search.trim().length > 0;
 
   return (
     <AppShell role="developer" title="Browse professionals" subtitle="Book a mock interview with a registered professional.">
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[280px_1fr] lg:gap-8">
         {/* Filter rail */}
         <aside className="space-y-7 lg:sticky lg:top-24 lg:self-start">
-          <Input placeholder="Search name or skill…" value={search} onChange={(e) => setSearch(e.target.value)} icon={<SearchIcon />} />
-
-          <div>
-            <p className="eyebrow text-ink-3 mb-3">Domain</p>
-            <div className="flex flex-wrap gap-1.5">
-              {DOMAINS.map((d) => (
-                <Chip key={d} active={domains.includes(d)} onClick={() => toggleDomain(d)} className="!text-[11.5px] !py-1">{d}</Chip>
-              ))}
-            </div>
-          </div>
+          <Input placeholder="Search name, skill or domain…" value={search} onChange={(e) => setSearch(e.target.value)} icon={<SearchIcon />} />
 
           <div>
             <p className="eyebrow text-ink-3 mb-3">Rating</p>
@@ -168,7 +153,7 @@ export const Professionals = () => {
           </div>
 
           {hasFilters && (
-            <button onClick={() => { setDomains([]); setRatingRange(null); setSearch(""); }} className="eyebrow text-danger hover:underline">Clear all filters</button>
+            <button onClick={() => { setRatingRange(null); setSearch(""); }} className="eyebrow text-danger hover:underline">Clear all filters</button>
           )}
         </aside>
 
@@ -216,7 +201,7 @@ export const Professionals = () => {
                 {hasFilters ? "Try removing a filter or broadening your search." : "Professionals appear here as soon as they register and complete their profile."}
               </p>
               {hasFilters && (
-                <Button size="sm" variant="outline" className="mt-5" onClick={() => { setDomains([]); setRatingRange(null); setSearch(""); }}>
+                <Button size="sm" variant="outline" className="mt-5" onClick={() => { setRatingRange(null); setSearch(""); }}>
                   Clear all filters
                 </Button>
               )}

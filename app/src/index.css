@@ -138,6 +138,16 @@ button:disabled,
   outline: none;
 }
 
+/* Switch focus ring. The rule above forces border-radius:4px on focus, which
+   draws a near-rectangle around a pill-shaped control; and being unlayered it
+   outranks Tailwind's rounded-full. Higher specificity restores the pill and
+   tints the ring to match the switch's own accent. */
+.switch-track:focus-visible {
+  outline: 2px solid var(--color-success);
+  outline-offset: 3px;
+  border-radius: 999px;
+}
+
 /* ============ Cursor — disable on touch devices ============ */
 /* Hide only the custom-cursor visual on touch. Do NOT match [data-cursor]:
    that attribute marks interactive elements (every <Button> sets
@@ -556,6 +566,17 @@ body {
   to   { opacity: 1; transform: scale(1); }
 }
 .badge-pop { animation: badgePop 460ms cubic-bezier(0.25,1,0.5,1) both; }
+
+/* Unread-count pop. Deliberately animates SCALE ONLY, unlike badgePop above:
+   an unread indicator has to be visible the instant it exists, and an
+   animation that starts at opacity 0 renders nothing while it isn't
+   advancing — which is exactly what happens in a backgrounded tab, the most
+   common way this badge appears. Worst case here it paints slightly small. */
+@keyframes unreadPop {
+  from { transform: scale(0.55); }
+  to   { transform: scale(1); }
+}
+.anim-unread-pop { animation: unreadPop 320ms var(--ease-out-quart) both; }
 
 /* ============ Grain / noise overlay ============ */
 .grain {

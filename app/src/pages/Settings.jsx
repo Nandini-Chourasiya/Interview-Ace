@@ -874,23 +874,54 @@ const Block = ({ title, desc, children }) => (
   </div>
 );
 
-const Toggle = ({ label, checked, onChange }) => {
+/**
+ * Switch. The ON state uses the design system's `success` token rather than
+ * `--accent`: in light mode `--accent` resolves to #0a0a0a, so an "accent"
+ * switch was a solid black slab — visually the heaviest element on a page of
+ * quiet type. Green also carries the meaning ("this channel is on"), which is
+ * how Slack/GitHub/Stripe treat the same control.
+ *
+ * `label` is the accessible name only (aria-label) — never rendered as visible
+ * text, which used to overflow the compact Email/Push columns and overlap the
+ * switches.
+ */
+const Toggle = ({ label, checked, onChange, disabled = false }) => {
   const on = !!checked;
   return (
     <button
       type="button"
-      onClick={() => onChange?.(!on)}
-      className="inline-flex items-center gap-2"
-      aria-pressed={on}
-      aria-label={label || "Toggle"}
+      onClick={() => { if (!disabled) onChange?.(!on); }}
+      disabled={disabled}
+      // role="switch" is described by aria-checked, not aria-pressed (which
+      // belongs to toggle *buttons*) — screen readers announced neither
+      // on/off state reliably before.
       role="switch"
+      aria-checked={on}
+      aria-label={label || "Toggle"}
+      className={cn(
+        "switch-track group relative inline-flex h-5 w-9 shrink-0 items-center rounded-full",
+        // Only the track fill animates. `transition-colors` would also sweep in
+        // outline-color, which fades the keyboard focus ring in over 200ms —
+        // a focus indicator has to appear the instant focus lands.
+        "transition-[background-color] duration-200 ease-out",
+        on ? "bg-success" : "bg-line-strong",
+        !disabled && !on && "hover:bg-ink-4",
+        !disabled && on && "hover:brightness-110",
+        disabled && "cursor-not-allowed opacity-45"
+      )}
     >
-      <span className={cn("relative inline-block h-5 w-9 shrink-0 rounded-full transition-colors", on ? "bg-ink" : "bg-line-strong")}>
-        <span className={cn("absolute top-0.5 h-4 w-4 rounded-full bg-bg transition-transform duration-220", on ? "translate-x-[18px]" : "translate-x-0.5")} />
-      </span>
-      {/* `label` is the accessible name only (aria-label) — never rendered as
-          visible text, which used to overflow the compact Email/Push columns
-          and overlap the switches. */}
+      {/* Hairline rim: keeps the OFF track legible against bg-elevated in both
+          themes without darkening the fill itself. */}
+      <span className="pointer-events-none absolute inset-0 rounded-full ring-1 ring-inset ring-ink/[0.08]" />
+      {/* The knob's shadow is what stops the control reading as a flat slab. */}
+      <span
+        className={cn(
+          "pointer-events-none absolute h-4 w-4 rounded-full bg-white",
+          "shadow-[0_1px_2px_rgba(0,0,0,0.25)] transition-transform duration-200",
+          "ease-[cubic-bezier(0.34,1.36,0.64,1)]",
+          on ? "translate-x-[18px]" : "translate-x-0.5"
+        )}
+      />
     </button>
   );
 };

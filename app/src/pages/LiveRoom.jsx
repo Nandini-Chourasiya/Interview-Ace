@@ -8,6 +8,8 @@ import { subscribe, publish, connectStomp } from "@/lib/stomp";
 import { useAuth } from "@/lib/auth";
 import { PeerMesh, getLocalMedia, getIceServers, hasTurnRelay } from "@/lib/webrtc";
 import { CollabCodeEditor } from "@/components/room/CollabCodeEditor";
+import { UnreadBadge } from "@/components/ui/UnreadBadge";
+import { useUnreadMessages } from "@/hooks/useUnreadMessages";
 
 const TABS = ["chat", "notes"];
 
@@ -49,6 +51,9 @@ export const LiveRoom = () => {
   const [code, setCode] = useState("");
   const [chat, setChat] = useState([]);
   const [msg, setMsg] = useState("");
+  // Set once the first history fetch has answered. Gates the unread counter so
+  // messages sent before we joined don't arrive pre-badged.
+  const [chatLoaded, setChatLoaded] = useState(false);
   const [session, setSession] = useState(null);
   // Notes survive tab switches AND accidental reloads: the textarea used to be
   // uncontrolled, so switching to Code/Chat unmounted it and erased everything.
@@ -351,6 +356,12 @@ export const LiveRoom = () => {
           return [...canonical, ...pendingLeft];
         });
       } catch { /* transient */ }
+      finally {
+        // Arm the unread counter after the FIRST attempt whatever its outcome:
+        // a history fetch that failed (server waking up) must not leave the
+        // badge disabled for the rest of the session — STOMP still delivers.
+        if (!stopped) setChatLoaded(true);
+      }
     };
     tick();
     const id = setInterval(tick, 4000);
@@ -435,6 +446,17 @@ export const LiveRoom = () => {
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [chat]);
+
+  // ── Unread chat badge ───────────────────────────────────────────────────────
+  // "Readable" means the panel is open AND showing chat — sitting on the Notes
+  // tab is not seeing messages, so it still badges. Same hook as GDRoom.
+  const chatVisible = panelOpen && tab === "chat";
+  const unreadChat = useUnreadMessages({
+    messages: chat,
+    isOpen: chatVisible,
+    isIncoming: (m) => m.from === "remote",
+    ready: chatLoaded,
+  });
 
   const fmtTime = (s) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
 
@@ -866,7 +888,14 @@ export const LiveRoom = () => {
           <aside className="absolute inset-y-0 right-0 z-30 flex w-[min(320px,85vw)] shrink-0 flex-col border-l border-white/10 bg-[#111] lg:static lg:z-auto lg:w-[320px] lg:bg-transparent">
             <div className="flex border-b border-white/10">
               {TABS.map((t) => (
-                <button key={t} onClick={() => setTab(t)} className={cn("flex-1 py-3 eyebrow capitalize transition-colors", tab === t ? "bg-white/5 text-white border-b-2 border-white" : "text-white/50 hover:text-white")}>{t}</button>
+                <button key={t} onClick={() => setTab(t)} className={cn("relative flex-1 py-3 eyebrow capitalize transition-colors", tab === t ? "bg-white/5 text-white border-b-2 border-white" : "text-white/50 hover:text-white")}>
+                  <span className="relative inline-block">
+                    {t}
+                    {/* Panel open on Notes: the count belongs on the Chat tab,
+                        which is the control that reveals those messages. */}
+                    {t === "chat" && <UnreadBadge count={unreadChat} ringColor="#111" position="-right-4 -top-1" />}
+                  </span>
+                </button>
               ))}
             </div>
             <div className="flex flex-1 flex-col overflow-hidden">
@@ -929,8 +958,22 @@ export const LiveRoom = () => {
             <ScreenShare />
           </ToolBtn>
         )}
-        <ToolBtn label={panelOpen ? "Hide chat & notes" : "Show chat & notes"} onClick={() => setPanelOpen((v) => !v)}>
+        <ToolBtn
+          label={
+            (panelOpen ? "Hide chat & notes" : "Show chat & notes")
+            + (unreadChat > 0 ? ` — ${unreadChat} unread message${unreadChat === 1 ? "" : "s"}` : "")
+          }
+          // Reopening the panel should land on the messages being announced,
+          // not on whichever tab was left showing. Only when OPENING — a click
+          // that hides the panel must not also switch tabs underneath it.
+          onClick={() => {
+            const opening = !panelOpen;
+            if (opening && unreadChat > 0) setTab("chat");
+            setPanelOpen(opening);
+          }}
+        >
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/></svg>
+          <UnreadBadge count={unreadChat} />
         </ToolBtn>
         <div className="mx-2 h-8 w-px bg-white/15" />
         <button onClick={leave} className="pill h-12 px-5 bg-danger text-white font-mono text-[12px] uppercase tracking-wider hover:bg-danger/85">
@@ -941,8 +984,9 @@ export const LiveRoom = () => {
   );
 };
 
+// `relative` anchors the unread badge that the chat/notes button renders inside it.
 const ToolBtn = ({ children, label, onClick, danger, active }) => (
-  <button onClick={onClick} className={cn("pill flex h-12 w-12 items-center justify-center transition-colors", danger ? "bg-danger text-white hover:bg-danger/85" : "bg-white/10 text-white hover:bg-white/15", active && !danger && "ring-2 ring-white/30")} aria-label={label}>
+  <button onClick={onClick} className={cn("pill relative flex h-12 w-12 items-center justify-center transition-colors", danger ? "bg-danger text-white hover:bg-danger/85" : "bg-white/10 text-white hover:bg-white/15", active && !danger && "ring-2 ring-white/30")} aria-label={label}>
     {children}
   </button>
 );

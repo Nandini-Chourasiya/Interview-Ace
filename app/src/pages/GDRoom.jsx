@@ -7,6 +7,8 @@ import { useAuth } from "@/lib/auth";
 import { useConfirm } from "@/components/ui/Modal";
 import { toast } from "@/components/ui/Toast";
 import { PeerMesh, getLocalMedia, getIceServers } from "@/lib/webrtc";
+import { UnreadBadge } from "@/components/ui/UnreadBadge";
+import { useUnreadMessages } from "@/hooks/useUnreadMessages";
 
 // Module-scoped pending-leave timers keyed by roomId. React StrictMode (dev)
 // double-invokes effects: join → cleanup(leave) → join. We DEFER the leave so the
@@ -401,6 +403,18 @@ export const GDRoom = () => {
     if (chatOpen) messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, chatOpen]);
 
+  // ── Unread chat badge ───────────────────────────────────────────────────────
+  // Same hook as LiveRoom, so GD/stranger/professional all behave identically.
+  // `ready` waits for the join response, which delivers `room` and the room's
+  // recentMessages backlog together — that backlog predates us, so it primes
+  // the counter instead of arriving pre-badged.
+  const unreadChat = useUnreadMessages({
+    messages,
+    isOpen: chatOpen,
+    isIncoming: (m) => !m.isSelf,
+    ready: !!room,
+  });
+
   useEffect(() => {
     if (!room?.endsAt) return;
     const tick = () => {
@@ -788,6 +802,7 @@ export const GDRoom = () => {
         </CtrlBtn>
         <CtrlBtn onClick={() => { setChatOpen((v) => !v); setPeopleOpen(false); }} off={false} label={chatOpen ? "Hide chat" : "Chat"}>
           {Icons.chat}
+          <UnreadBadge count={unreadChat} />
         </CtrlBtn>
         <CtrlBtn onClick={() => { setPeopleOpen((v) => !v); setChatOpen(false); }} off={false} label={peopleOpen ? "Hide people" : `People · ${participants.length}`}>
           <span className="relative">

@@ -27,22 +27,47 @@ const fmtRel = (iso) => {
   return `${Math.round(m / (24 * 60))}d ago`;
 };
 
-const mapPost = (p) => ({
-  id: p.id,
-  authorId: p.authorId,
-  author: p.authorName || "Member",
-  authorAvatarUrl: p.authorAvatarUrl,
-  initials: initialsOf(p.authorName),
-  color: colorFor(p.authorId),
-  type: p.type,
-  title: p.title,
-  excerpt: p.excerpt || p.body || "",
-  upvotes: p.upvoteCount ?? 0,
-  comments: p.commentCount ?? 0,
-  time: fmtRel(p.createdAt),
-  tags: [...(p.tags || [])],
-  myVote: p.myVote ?? 0,
-});
+// Server-side column limits (post.title 220, post.body 8000). The title input
+// stops well short of its column: a headline is meant to be scannable, and 120
+// characters is about the most that stays on two lines in the feed.
+const TITLE_MAX = 120;
+const BODY_MAX = 8000;
+
+// Spots legacy posts whose body is just a copy of the title. Normalises
+// whitespace and case, and drops the ellipsis the server's excerpt() appends,
+// so "Same text" and "Same text…" compare equal. Deliberately an exact match
+// rather than a prefix test: a description that merely *starts* with the title
+// still carries content of its own and must not be swallowed.
+const sameText = (a, b) => {
+  const norm = (s) => (s || "").replace(/\s+/g, " ").replace(/…$/, "").trim().toLowerCase();
+  const na = norm(a);
+  return !!na && na === norm(b);
+};
+
+const mapPost = (p) => {
+  const title = (p.title || "").trim();
+  const excerpt = (p.excerpt || p.body || "").trim();
+  return {
+    id: p.id,
+    authorId: p.authorId,
+    author: p.authorName || "Member",
+    authorAvatarUrl: p.authorAvatarUrl,
+    initials: initialsOf(p.authorName),
+    color: colorFor(p.authorId),
+    type: p.type,
+    // A post written before title/description were separate fields has the
+    // same text in both. Fall back to the body when there is no title at all,
+    // and drop the body when it only repeats the title, rather than printing
+    // the sentence twice. Read-side only — stored rows are left untouched.
+    title: title || excerpt,
+    excerpt: !title || sameText(title, excerpt) ? "" : excerpt,
+    upvotes: p.upvoteCount ?? 0,
+    comments: p.commentCount ?? 0,
+    time: fmtRel(p.createdAt),
+    tags: [...(p.tags || [])],
+    myVote: p.myVote ?? 0,
+  };
+};
 
 const FILTERS = ["All", "EXPERIENCE", "ADVICE", "QUESTION", "CODING"];
 
@@ -54,8 +79,10 @@ export const Community = () => {
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [sort, setSort] = useState("Hot");
   const [composing, setComposing] = useState(false);
-  const [draft, setDraft] = useState("");
+  const [draftTitle, setDraftTitle] = useState("");
+  const [draftBody, setDraftBody] = useState("");
   const [draftType, setDraftType] = useState("EXPERIENCE");
+  const [posting, setPosting] = useState(false);
   const [posts, setPosts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -147,24 +174,37 @@ export const Community = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading]);
 
+  // Both fields are required — a headline with no content, or content with no
+  // headline, is what produced the duplicated posts in the first place.
+  const canPost = draftTitle.trim().length > 0 && draftBody.trim().length > 0;
+
+  const resetComposer = () => {
+    setComposing(false);
+    setDraftTitle("");
+    setDraftBody("");
+  };
+
   const submitPost = async () => {
-    const text = draft.trim();
-    if (!text) return;
-    const firstLine = text.split("\n")[0].slice(0, 80);
-    const rest = text.slice(firstLine.length).trim();
-    // Tags come from #hashtags in the text — the composer used to send an
-    // empty array, so no post ever had tags and Trending Tags stayed empty
+    // Collapse runs of blank lines but keep intentional paragraph breaks, so
+    // the description survives round-tripping without accumulating whitespace.
+    const title = draftTitle.trim();
+    const body = draftBody.trim().replace(/\n{3,}/g, "\n\n");
+    if (!title || !body) return;
+    // Tags come from #hashtags anywhere in the post — the composer used to send
+    // an empty array, so no post ever had tags and Trending Tags stayed empty
     // forever.
-    const tags = [...new Set((text.match(/#([a-zA-Z0-9][\w-]{1,29})/g) || [])
+    const tags = [...new Set((`${title}\n${body}`.match(/#([a-zA-Z0-9][\w-]{1,29})/g) || [])
       .map((t) => t.slice(1).toLowerCase()))].slice(0, 5);
+    setPosting(true);
     try {
-      await api.post("/api/posts", { title: firstLine, body: rest || firstLine, type: draftType, tags });
+      await api.post("/api/posts", { title, body, type: draftType, tags });
       toast.success("Posted to Community.");
-      setDraft("");
-      setComposing(false);
+      resetComposer();
       reload().catch(() => {});
     } catch (e) {
       toast.error(`Couldn't post: ${e.message || "try again"}`);
+    } finally {
+      setPosting(false);
     }
   };
 
@@ -288,7 +328,43 @@ export const Community = () => {
                     <p className="eyebrow text-ink-3">Posting to Community</p>
                   </div>
                 </div>
-                <textarea value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="What happened in your interview? Add #tags like #dsa or #system-design" rows={5} className="w-full resize-none rounded-xl border border-line bg-bg p-4 text-[14px] text-ink placeholder:text-ink-4 focus:border-line-strong focus:outline-none" />
+                {/* Title and description are separate fields. They used to be
+                    one textarea whose first line was split off as the title,
+                    so any single-line post ended up with title === body and
+                    rendered the same sentence twice in the feed. */}
+                <div className="space-y-1.5">
+                  <div className="flex items-baseline justify-between">
+                    <label htmlFor="post-title" className="eyebrow text-ink-3">Title</label>
+                    <span className={cn("eyebrow", draftTitle.length > TITLE_MAX - 20 ? "text-ink-3" : "text-ink-4")}>
+                      {draftTitle.length}/{TITLE_MAX}
+                    </span>
+                  </div>
+                  <input
+                    id="post-title"
+                    value={draftTitle}
+                    onChange={(e) => setDraftTitle(e.target.value)}
+                    placeholder="Enter a concise title…"
+                    maxLength={TITLE_MAX}
+                    className="w-full rounded-xl border border-line bg-bg px-4 py-2.5 text-[14.5px] font-medium text-ink placeholder:font-normal placeholder:text-ink-4 focus:border-line-strong focus:outline-none"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <div className="flex items-baseline justify-between">
+                    <label htmlFor="post-body" className="eyebrow text-ink-3">Description</label>
+                    <span className={cn("eyebrow", draftBody.length > BODY_MAX - 500 ? "text-ink-3" : "text-ink-4")}>
+                      {draftBody.length}/{BODY_MAX}
+                    </span>
+                  </div>
+                  <textarea
+                    id="post-body"
+                    value={draftBody}
+                    onChange={(e) => setDraftBody(e.target.value)}
+                    placeholder="Share your experience, ask a question, or start a discussion… Add #tags like #dsa or #system-design"
+                    rows={5}
+                    maxLength={BODY_MAX}
+                    className="w-full resize-none rounded-xl border border-line bg-bg p-4 text-[14px] leading-[1.6] text-ink placeholder:text-ink-4 focus:border-line-strong focus:outline-none"
+                  />
+                </div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex gap-1.5">
                     {["EXPERIENCE", "ADVICE", "QUESTION", "CODING"].map((t) => (
@@ -296,8 +372,10 @@ export const Community = () => {
                     ))}
                   </div>
                   <div className="flex gap-2">
-                    <Button variant="ghost" size="sm" onClick={() => { setComposing(false); setDraft(""); }}>Cancel</Button>
-                    <Button size="sm" disabled={!draft.trim()} onClick={submitPost}>Post</Button>
+                    <Button variant="ghost" size="sm" onClick={resetComposer}>Cancel</Button>
+                    <Button size="sm" disabled={!canPost || posting} onClick={submitPost}>
+                      {posting ? "Posting…" : "Post"}
+                    </Button>
                   </div>
                 </div>
               </div>
@@ -373,7 +451,12 @@ export const Community = () => {
                     </div>
                   </header>
                   <h2 className="display mt-4 text-[19px] leading-[1.35] text-ink lg:text-[20px]">{p.title}</h2>
-                  <p className="mt-2 text-[13.5px] leading-[1.6] text-ink-2">{p.excerpt}</p>
+                  {/* Blank for legacy posts whose body only repeats the title —
+                      rendering it would print the same sentence twice.
+                      whitespace-pre-line keeps the author's paragraph breaks. */}
+                  {p.excerpt && (
+                    <p className="mt-2 whitespace-pre-line text-[13.5px] leading-[1.6] text-ink-2">{p.excerpt}</p>
+                  )}
                   <div className="mt-3 flex flex-wrap gap-1.5">
                     {p.tags.map((t) => (
                       <button key={t} onClick={() => { setTag(t); setSearch(""); }} className="pill bg-bg-tinted/60 px-2 py-0.5 text-[11px] text-ink-3 hover:text-ink transition-colors">#{t}</button>

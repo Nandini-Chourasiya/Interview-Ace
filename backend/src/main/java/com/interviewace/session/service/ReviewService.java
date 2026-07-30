@@ -12,7 +12,6 @@ import com.interviewace.session.dto.CreateReviewDto;
 import com.interviewace.session.dto.ReviewDto;
 import com.interviewace.user.ProfessionalProfileRepository;
 import com.interviewace.user.UserRepository;
-import com.interviewace.user.domain.ProfessionalProfile;
 import com.interviewace.user.domain.User;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;

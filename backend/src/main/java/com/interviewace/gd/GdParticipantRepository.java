@@ -22,5 +22,4 @@ public interface GdParticipantRepository extends JpaRepository<GdParticipant, Lo
 
     long countByRoomIdAndLeftAtIsNull(Long roomId);
 
-    long countByUserId(Long userId);
 }

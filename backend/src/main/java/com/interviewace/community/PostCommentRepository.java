@@ -7,7 +7,6 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface PostCommentRepository extends JpaRepository<PostComment, Long> {
     Page<PostComment> findByPostIdOrderByCreatedAtAsc(Long postId, Pageable pageable);
-    long countByPostId(Long postId);
 
     /** [authorId, commentCount] since the cutoff — feeds Top contributors. */
     @org.springframework.data.jpa.repository.Query("""

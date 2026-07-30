@@ -14,7 +14,6 @@ public interface SessionRequestRepository extends JpaRepository<SessionRequest, 
 
     Page<SessionRequest> findByProfessionalIdOrderByCreatedAtDesc(Long professionalId, Pageable pageable);
 
-    List<SessionRequest> findByProfessionalIdAndStatus(Long professionalId, RequestStatus status);
 
     /** A developer's existing requests to one professional in a given state. */
     List<SessionRequest> findByDeveloperIdAndProfessionalIdAndStatus(

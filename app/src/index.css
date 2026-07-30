@@ -281,15 +281,6 @@ body {
   }
 }
 
-@keyframes float {
-  0%,
-  100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(-8px);
-  }
-}
 
 @keyframes spinSlow {
   to {
@@ -313,9 +304,6 @@ body {
   animation: pulseDot 1.8s ease-in-out infinite;
 }
 
-.anim-float {
-  animation: float 5s ease-in-out infinite;
-}
 
 .anim-spin-slow {
   animation: spinSlow 22s linear infinite;
@@ -374,21 +362,7 @@ body {
 }
 
 /* ============ Hover micro-interactions ============ */
-.hover-lift {
-  transition: transform 280ms var(--ease-out-quart),
-    box-shadow 280ms var(--ease-out-quart),
-    border-color 280ms var(--ease-out-quart);
-}
-.hover-lift:hover {
-  transform: translateY(-4px);
-}
 
-.hover-tilt {
-  transition: transform 280ms var(--ease-out-quart),
-    box-shadow 280ms var(--ease-out-quart);
-  transform-style: preserve-3d;
-  will-change: transform;
-}
 
 .hover-shine {
   position: relative;
@@ -415,25 +389,6 @@ body {
 }
 
 /* Animated underline grow — for inline links */
-.underline-grow {
-  position: relative;
-  display: inline-block;
-}
-.underline-grow::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -2px;
-  height: 1px;
-  background: currentColor;
-  transform: scaleX(0);
-  transform-origin: left;
-  transition: transform 380ms var(--ease-out-quart);
-}
-.underline-grow:hover::after {
-  transform: scaleX(1);
-}
 
 /* ============ Word-flip (for hero headline) ============ */
 .flip-words {
@@ -459,12 +414,6 @@ body {
     transform: translateY(0) skewY(0);
   }
 }
-@keyframes wordFlipOut {
-  to {
-    opacity: 0;
-    transform: translateY(-0.9em) skewY(-6deg);
-  }
-}
 
 /* ============ Letter stagger (for character reveals) ============ */
 /* Words are unbreakable; only the spaces between them are break opportunities.
@@ -488,53 +437,10 @@ body {
 }
 
 /* ============ Shimmer (loading + emphasis) ============ */
-@keyframes shimmer {
-  0% {
-    background-position: -200% 0;
-  }
-  100% {
-    background-position: 200% 0;
-  }
-}
-.shimmer-text {
-  background: linear-gradient(
-    90deg,
-    var(--ink) 0%,
-    var(--ink) 40%,
-    var(--ink-3) 50%,
-    var(--ink) 60%,
-    var(--ink) 100%
-  );
-  background-size: 200% auto;
-  background-clip: text;
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  animation: shimmer 5s linear infinite;
-}
 
 /* ============ Stat number count-up entry ============ */
-@keyframes countUp {
-  from {
-    opacity: 0;
-    transform: translateY(20px);
-    filter: blur(4px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-    filter: blur(0);
-  }
-}
-.anim-count {
-  animation: countUp 800ms var(--ease-out-quart) both;
-}
 
 /* ============ Marquee (existing — kept for compat) ============ */
-@keyframes ticker {
-  to {
-    transform: translateX(-100%);
-  }
-}
 
 /* ============ Button press ============ */
 .btn-press {
@@ -545,28 +451,8 @@ body {
 }
 
 /* ============ Soft glow pulse for live dots ============ */
-@keyframes glowPulse {
-  0%, 100% {
-    box-shadow: 0 0 0 0 currentColor;
-  }
-  50% {
-    box-shadow: 0 0 0 4px transparent;
-  }
-}
-.glow-pulse {
-  animation: glowPulse 2.4s ease-in-out infinite;
-}
 
 /* ============ Leaderboard podium ============ */
-@keyframes podiumRise {
-  from { opacity: 0; transform: translateY(24px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
-@keyframes medalSpin {
-  0%   { opacity: 0; transform: scale(0) rotate(-180deg); }
-  60%  { opacity: 1; transform: scale(1.18) rotate(8deg); }
-  100% { opacity: 1; transform: scale(1) rotate(0); }
-}
 @keyframes badgePop {
   from { opacity: 0; transform: scale(0.6); }
   to   { opacity: 1; transform: scale(1); }
@@ -658,12 +544,6 @@ body {
 .tag-marquee { mask-image: linear-gradient(to right, transparent, #000 8%, #000 92%, transparent); }
 
 /* ============ Halo pulse (avatar dot) ============ */
-@keyframes haloPulse {
-  0% { box-shadow: 0 0 0 0 rgba(23, 138, 90, 0.45); }
-  70% { box-shadow: 0 0 0 8px rgba(23, 138, 90, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(23, 138, 90, 0); }
-}
-.halo-pulse { animation: haloPulse 2.2s ease-out infinite; }
 
 /* ============ Form focus glow ============ */
 .field-focus:focus-within {
@@ -673,14 +553,6 @@ body {
 }
 
 /* ============ Streak fill stagger ============ */
-.streak-cell {
-  opacity: 0;
-  transform: scale(0.7);
-  animation: streakIn 360ms var(--ease-out-quart) forwards;
-}
-@keyframes streakIn {
-  to { opacity: 1; transform: scale(1); }
-}
 
 /* ============ Progress ring stroke draw ============ */
 .ring-draw circle.ring-fg {
@@ -780,15 +652,6 @@ body {
 }
 
 /* ============ Tab underline glide ============ */
-.tab-underline {
-  position: absolute;
-  bottom: 0;
-  height: 2px;
-  background: var(--ink);
-  transition: left 380ms var(--ease-out-quart),
-    width 380ms var(--ease-out-quart);
-  pointer-events: none;
-}
 
 /* ============ Scroll snap on Features grid (mobile) ============ */
 @media (max-width: 1023px) {
@@ -905,10 +768,6 @@ body {
 }
 
 /* ============ Horizontal noise scroll (decorative header tag) ============ */
-@keyframes noiseDrift {
-  0%, 100% { background-position: 0 0; }
-  50%       { background-position: 100px 50px; }
-}
 
 /* ============ Page-level gradient wash (very subtle) ============ */
 .page-gradient-wash {
@@ -943,59 +802,15 @@ body {
 }
 
 /* ============ Performance chart draw-in ============ */
-@keyframes lineDraw {
-  from { stroke-dashoffset: 1000; }
-  to   { stroke-dashoffset: 0; }
-}
-.perf-line {
-  stroke-dasharray: 1000;
-  stroke-dashoffset: 1000;
-  animation: lineDraw 1.4s cubic-bezier(0.22, 1, 0.36, 1) 0.3s forwards;
-}
-@keyframes areaFadeIn {
-  from { opacity: 0; }
-  to   { opacity: 1; }
-}
-.perf-area {
-  opacity: 0;
-  animation: areaFadeIn 800ms ease 0.8s forwards;
-}
 
 /* ============ Score ring SVG text fix ============ */
-.score-ring text {
-  transform-box: fill-box;
-  transform-origin: center;
-}
 
 /* ============ Heatmap cell stagger ============ */
-@keyframes heatIn {
-  from { opacity: 0; transform: scaleY(0); transform-origin: bottom; }
-  to   { opacity: 1; transform: scaleY(1); }
-}
 
 /* ============ Countdown digit flip ============ */
-@keyframes digitFlip {
-  from { transform: translateY(-20px); opacity: 0; }
-  to   { transform: translateY(0); opacity: 1; }
-}
 
 /* ============ XP bar fill ============ */
-@keyframes xpFill {
-  from { width: 0%; }
-}
 
 /* ============ Dashboard stat number entrance ============ */
-.stat-number {
-  animation: countUp 700ms var(--ease-out-quart) both;
-}
 
 /* ============ Section divider line grow ============ */
-.divider-grow {
-  width: 0%;
-  height: 1px;
-  background: var(--line);
-  transition: width 1200ms var(--ease-out-quart);
-}
-.divider-grow.is-in {
-  width: 100%;
-}

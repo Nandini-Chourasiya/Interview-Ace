@@ -18,5 +18,4 @@ public interface ReviewRepository extends JpaRepository<Review, Long> {
 
     List<Review> findByRateeIdOrderByCreatedAtDesc(Long rateeId);
 
-    long countByRateeId(Long rateeId);
 }

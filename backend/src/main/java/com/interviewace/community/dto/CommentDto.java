@@ -1,6 +1,5 @@
 package com.interviewace.community.dto;
 
-import com.interviewace.community.domain.PostComment;
 
 import java.time.Instant;
 

@@ -37,7 +37,6 @@ public interface PostRepository extends JpaRepository<Post, Long> {
         """)
     Page<Post> findByTag(@Param("tag") String tag, Pageable pageable);
 
-    Page<Post> findByAuthorIdOrderByCreatedAtDesc(Long authorId, Pageable pageable);
 
     @Query("""
         SELECT p FROM Post p

@@ -7,5 +7,4 @@ import java.util.List;
 
 public interface SessionMessageRepository extends JpaRepository<SessionMessage, Long> {
     List<SessionMessage> findBySessionIdOrderByCreatedAtAsc(Long sessionId);
-    long countBySessionId(Long sessionId);
 }

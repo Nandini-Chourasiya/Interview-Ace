@@ -262,9 +262,11 @@ export const AppShell = ({ children, role: roleProp, title, subtitle, action }) 
   const totalHits = searchSections.reduce((n, s) => n + s.items.length, 0);
 
   return (
-    // --sidebar-w feeds the #app-sidebar / #app-main rules in index.css, which
-    // only apply at >=1024px. Below that the drawer keeps its own width.
-    <div className="flex h-[100dvh] overflow-hidden bg-bg" style={{ "--sidebar-w": collapsed ? "76px" : "260px" }}>
+    // --sidebar-w is the single source of truth for the rail. It feeds the
+    // #app-sidebar rule in index.css (>=1024px only); the main column takes
+    // whatever is left via flex, so no other value tracks it. Below 1024px the
+    // rule doesn't apply and the rail stays a fixed-position drawer.
+    <div className="flex h-[100dvh] overflow-hidden bg-bg" style={{ "--sidebar-w": collapsed ? "72px" : "264px" }}>
       {/* Sidebar */}
       <aside
         id="app-sidebar"
@@ -401,8 +403,9 @@ export const AppShell = ({ children, role: roleProp, title, subtitle, action }) 
       {mobileOpen && <div className="fixed inset-0 z-30 bg-black/40 backdrop-blur-sm lg:hidden" onClick={() => setMobileOpen(false)} />}
 
       {/* Main */}
-      {/* Left padding tracks the rail width via #app-main in index.css, so
-          content reclaims the space as the sidebar narrows. */}
+      {/* flex-1 + min-w-0: width is the remainder after the rail. min-w-0 is
+          required — a flex item's default min-width:auto refuses to shrink
+          below its content, which would push the layout wider than the shell. */}
       <div id="app-main" className="flex flex-col flex-1 min-w-0 overflow-y-auto">
         {/* ── Email verification banner ─────────────────────────────────── */}
         {authUser && authUser.emailVerified === false && (

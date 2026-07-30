@@ -736,28 +736,36 @@ body {
   to { opacity: 0; transform: translateX(40px) scale(0.96); }
 }
 
-/* ============ Active nav indicator (shared bar) ============ */
 /* ============ App sidebar rail width ============
-   Driven by --sidebar-w (set inline from React state) rather than Tailwind
-   width classes: `w-[260px]` and `lg:w-[76px]` carry equal specificity, and
-   Tailwind did not reliably order the lg variant last, so the base width won
-   and the rail never narrowed. An id selector inside the media query is
-   unambiguous, and scoping it to >=1024px leaves the mobile drawer — which must
-   always be full width — completely untouched. */
+   --sidebar-w (set inline from React state) is the single source of truth.
+   Not Tailwind width classes: `w-[260px]` and `lg:w-[72px]` carry equal
+   specificity and Tailwind did not reliably order the lg variant last, so the
+   base width won and the rail never narrowed. An id selector inside the media
+   query is unambiguous, and scoping to >=1024px leaves the mobile drawer —
+   which must always be full width — untouched. */
 @media (min-width: 1024px) {
+  /* Desktop: the rail leaves the overlay world and becomes a real flex item in
+     the shell's flex row. Because it now occupies layout space, the main column
+     (flex:1, min-width:0) is sized by what's LEFT OVER — its width is derived,
+     never declared, so there is no second value to keep in sync and no way for
+     a gap to appear.
+     Previously the rail was position:fixed (zero layout space) and the main
+     column was pushed over with a matching padding-left. That padding was the
+     blank column: dead space inside the content area rather than the sidebar
+     actually taking room. */
   #app-sidebar {
-    width: var(--sidebar-w, 260px);
-    transition: width 280ms var(--ease-out-quart);
+    position: static;
+    transform: none;
+    flex: 0 0 var(--sidebar-w, 260px);
+    transition: flex-basis 280ms var(--ease-out-quart);
   }
-  #app-main {
-    padding-left: var(--sidebar-w, 260px);
-    transition: padding-left 280ms var(--ease-out-quart);
-  }
+  /* No padding-left here on purpose — flex does the work. */
 }
 @media (prefers-reduced-motion: reduce) {
-  #app-sidebar,
-  #app-main { transition: none; }
+  #app-sidebar { transition: none; }
 }
+
+/* ============ Active nav indicator (shared bar) ============ */
 
 .nav-indicator {
   position: absolute;

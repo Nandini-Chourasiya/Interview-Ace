@@ -4,6 +4,7 @@ import { Logo } from "@/components/ui/Logo";
 import { Avatar } from "@/components/ui/Avatar";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { MetaTag } from "@/components/ui/MetaTag";
+import { UnreadBadge } from "@/components/ui/UnreadBadge";
 import { cn } from "@/lib/cn";
 import { useRole } from "@/hooks/useRole";
 import { api } from "@/lib/api";
@@ -71,6 +72,24 @@ const Icon = ({ name, size = 17 }) => {
   }
 };
 
+const SIDEBAR_KEY = "ia.sidebarCollapsed";
+
+/**
+ * Hover label for a collapsed rail item. Rendered inside the link (which is
+ * `group relative`) and revealed on group-hover/group-focus.
+ *
+ * aria-hidden because the item already carries its accessible name via the
+ * sr-only label — announcing it twice would be worse than not at all.
+ */
+const NavTip = ({ label }) => (
+  <span
+    aria-hidden="true"
+    className="pointer-events-none absolute left-full top-1/2 z-50 ml-2 hidden -translate-y-1/2 translate-x-1 whitespace-nowrap rounded-lg border border-line bg-bg-elevated px-2.5 py-1.5 text-[12px] text-ink opacity-0 shadow-[0_12px_30px_-15px_rgba(0,0,0,0.18)] transition-[opacity,transform] duration-150 group-hover:translate-x-0 group-hover:opacity-100 group-focus-visible:translate-x-0 group-focus-visible:opacity-100 lg:block"
+  >
+    {label}
+  </span>
+);
+
 export const AppShell = ({ children, role: roleProp, title, subtitle, action }) => {
   const storedRole = useRole();
   const { logout, user: authUser } = useAuth();
@@ -104,6 +123,21 @@ export const AppShell = ({ children, role: roleProp, title, subtitle, action }) 
   const location = useLocation();
   const navTo = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
+  // Desktop rail collapse. Read synchronously in the initialiser so the first
+  // paint already has the right width — reading it in an effect would render
+  // expanded, then snap narrow (a visible flicker on every navigation).
+  // Collapse is a desktop concept only: below `lg` the sidebar is a drawer, so
+  // every collapsed style below is `lg:`-prefixed and mobile is untouched.
+  const [collapsed, setCollapsed] = useState(() => {
+    try { return localStorage.getItem(SIDEBAR_KEY) === "1"; } catch { return false; }
+  });
+  const toggleCollapsed = () => {
+    setCollapsed((v) => {
+      const next = !v;
+      try { localStorage.setItem(SIDEBAR_KEY, next ? "1" : "0"); } catch { /* private mode */ }
+      return next;
+    });
+  };
   const navListRef = useRef(null);
   const [indicator, setIndicator] = useState({ top: 0, height: 0 });
   const [searchOpen, setSearchOpen] = useState(false);
@@ -228,18 +262,32 @@ export const AppShell = ({ children, role: roleProp, title, subtitle, action }) 
   const totalHits = searchSections.reduce((n, s) => n + s.items.length, 0);
 
   return (
-    <div className="flex h-[100dvh] overflow-hidden bg-bg">
+    // --sidebar-w feeds the #app-sidebar / #app-main rules in index.css, which
+    // only apply at >=1024px. Below that the drawer keeps its own width.
+    <div className="flex h-[100dvh] overflow-hidden bg-bg" style={{ "--sidebar-w": collapsed ? "76px" : "260px" }}>
       {/* Sidebar */}
       <aside
         id="app-sidebar"
         aria-label="Main navigation"
         className={cn(
+          // w-[260px] stays unconditional so the mobile drawer is always full
+          // width; only the lg width collapses.
           "fixed inset-y-0 left-0 z-40 flex w-[260px] flex-col border-r border-line bg-bg transition-transform duration-280 lg:translate-x-0",
           mobileOpen ? "translate-x-0" : "-translate-x-full"
         )}
       >
-        <div className="flex h-[72px] items-center justify-between border-b border-line px-5">
-          <Link to="/" className="flex items-center"><Logo size="md" /></Link>
+        <div className={cn(
+          "flex h-[72px] items-center justify-between border-b border-line px-5",
+          collapsed && "lg:justify-center lg:px-0"
+        )}>
+          <Link to="/" className="flex items-center" aria-label="InterviewAce home">
+            {/* Collapsed rail is 76px — too narrow for the wordmark, so it
+                reduces to a monogram using the same two-tone treatment. */}
+            <span className={collapsed ? "lg:hidden" : undefined}><Logo size="md" /></span>
+            <span className={cn("wordmark hidden text-[19px]", collapsed && "lg:inline-flex")} aria-hidden="true">
+              <span>I</span><span className="text-ink-3">A</span>
+            </span>
+          </Link>
           <button
             className="pill flex h-11 w-11 items-center justify-center border border-line text-ink-3 lg:hidden"
             onClick={() => setMobileOpen(false)}
@@ -251,8 +299,8 @@ export const AppShell = ({ children, role: roleProp, title, subtitle, action }) 
           </button>
         </div>
 
-        <nav className="flex-1 overflow-y-auto px-3 py-5">
-          <MetaTag className="px-3 mb-3 block">Main</MetaTag>
+        <nav className={cn("flex-1 overflow-y-auto px-3 py-5", collapsed && "lg:px-2")}>
+          <MetaTag className={cn("px-3 mb-3 block", collapsed && "lg:hidden")}>Main</MetaTag>
           <ul ref={navListRef} className="relative space-y-0.5">
             <span
               className="nav-indicator"
@@ -273,16 +321,31 @@ export const AppShell = ({ children, role: roleProp, title, subtitle, action }) 
                     data-active={active ? "true" : undefined}
                     className={cn(
                       "group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-[13.5px] transition-all duration-200",
-                      active ? "bg-bg-tinted text-ink font-medium" : "text-ink-2 hover:bg-bg-tinted/50 hover:text-ink"
+                      active ? "bg-bg-tinted text-ink font-medium" : "text-ink-2 hover:bg-bg-tinted/50 hover:text-ink",
+                      collapsed && "lg:justify-center lg:px-0"
                     )}
                   >
-                    <Icon name={item.icon} />
-                    <span className="flex-1">{item.label}</span>
                     {(() => {
                       const count = item.badgeKey ? badgeCounts[item.badgeKey] : item.badge;
-                      return count > 0 ? (
-                        <span className="pill bg-danger px-2 py-0.5 font-mono text-[10px] text-white">{count}</span>
-                      ) : null;
+                      return (
+                        <>
+                          <span className="relative shrink-0">
+                            <Icon name={item.icon} />
+                            {/* Collapsed: the count pill has nowhere to sit, so the
+                                existing dot variant marks the icon instead. */}
+                            {collapsed && count > 0 && (
+                              <span className="hidden lg:block"><UnreadBadge count={count} dot ringColor="var(--bg)" /></span>
+                            )}
+                          </span>
+                          {/* sr-only, not hidden: the label must stay in the
+                              accessibility tree once it is visually gone. */}
+                          <span className={cn("flex-1", collapsed && "lg:sr-only")}>{item.label}</span>
+                          {count > 0 && (
+                            <span className={cn("pill bg-danger px-2 py-0.5 font-mono text-[10px] text-white", collapsed && "lg:hidden")}>{count}</span>
+                          )}
+                          {collapsed && <NavTip label={item.label} />}
+                        </>
+                      );
                     })()}
                   </Link>
                 </li>
@@ -290,23 +353,45 @@ export const AppShell = ({ children, role: roleProp, title, subtitle, action }) 
             })}
           </ul>
 
-          <MetaTag className="px-3 mb-3 mt-7 block">Account</MetaTag>
-          <ul className="space-y-0.5">
-            <li><Link to="/settings" className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-[13.5px] text-ink-2 hover:bg-bg-tinted/50 hover:text-ink"><Icon name="settings" /><span>Settings</span></Link></li>
-            <li><button onClick={doLogout} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[13.5px] text-ink-2 hover:bg-bg-tinted/50 hover:text-ink"><Icon name="logout" /><span>Sign out</span></button></li>
+          <MetaTag className={cn("px-3 mb-3 mt-7 block", collapsed && "lg:hidden")}>Account</MetaTag>
+          <ul className={cn("space-y-0.5", collapsed && "lg:mt-7")}>
+            <li>
+              <Link to="/settings" className={cn("group relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-[13.5px] text-ink-2 hover:bg-bg-tinted/50 hover:text-ink", collapsed && "lg:justify-center lg:px-0")}>
+                <Icon name="settings" />
+                <span className={collapsed ? "lg:sr-only" : undefined}>Settings</span>
+                {collapsed && <NavTip label="Settings" />}
+              </Link>
+            </li>
+            <li>
+              <button onClick={doLogout} className={cn("group relative flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[13.5px] text-ink-2 hover:bg-bg-tinted/50 hover:text-ink", collapsed && "lg:justify-center lg:px-0")}>
+                <Icon name="logout" />
+                <span className={collapsed ? "lg:sr-only" : undefined}>Sign out</span>
+                {collapsed && <NavTip label="Sign out" />}
+              </button>
+            </li>
           </ul>
         </nav>
 
         <div className="border-t border-line p-3">
           {/* ThemeToggle lives OUTSIDE the profile link — clicking it must only
               switch the theme, never navigate to the profile page. */}
-          <div className="flex items-center gap-3 rounded-xl px-2 py-2 hover:bg-bg-tinted/50 transition-colors">
-            <Link to="/profile/me" className="flex min-w-0 flex-1 items-center gap-3">
+          {/* Collapsed: avatar and theme toggle stack vertically so both stay
+              reachable in a 76px rail. */}
+          <div className={cn(
+            "flex items-center gap-3 rounded-xl px-2 py-2 hover:bg-bg-tinted/50 transition-colors",
+            collapsed && "lg:flex-col lg:gap-2 lg:px-0"
+          )}>
+            <Link
+              to="/profile/me"
+              className={cn("group relative flex min-w-0 flex-1 items-center gap-3", collapsed && "lg:flex-none lg:justify-center")}
+              aria-label={collapsed ? `Profile — ${user.name}` : undefined}
+            >
               <Avatar initials={user.initials} src={user.avatarUrl} color={user.color} size="md" online />
-              <div className="min-w-0 flex-1">
+              <div className={cn("min-w-0 flex-1", collapsed && "lg:hidden")}>
                 <p className="truncate text-[13px] font-medium text-ink">{user.name}</p>
                 <p className="truncate text-[11.5px] text-ink-3">{user.subline}</p>
               </div>
+              {collapsed && <NavTip label={user.name} />}
             </Link>
             <ThemeToggle />
           </div>
@@ -316,7 +401,9 @@ export const AppShell = ({ children, role: roleProp, title, subtitle, action }) 
       {mobileOpen && <div className="fixed inset-0 z-30 bg-black/40 backdrop-blur-sm lg:hidden" onClick={() => setMobileOpen(false)} />}
 
       {/* Main */}
-      <div className="flex flex-col flex-1 min-w-0 overflow-y-auto lg:pl-[260px]">
+      {/* Left padding tracks the rail width via #app-main in index.css, so
+          content reclaims the space as the sidebar narrows. */}
+      <div id="app-main" className="flex flex-col flex-1 min-w-0 overflow-y-auto">
         {/* ── Email verification banner ─────────────────────────────────── */}
         {authUser && authUser.emailVerified === false && (
           <div
@@ -349,6 +436,21 @@ export const AppShell = ({ children, role: roleProp, title, subtitle, action }) 
               aria-controls="app-sidebar"
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+            </button>
+            {/* Desktop rail toggle. Mirrors the mobile hamburger's slot — that
+                one is lg:hidden, this one hidden lg:flex, so exactly one shows. */}
+            <button
+              onClick={toggleCollapsed}
+              className="pill hidden h-11 w-11 items-center justify-center border border-line text-ink-3 transition-colors hover:border-line-strong hover:text-ink lg:flex"
+              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+              aria-expanded={!collapsed}
+              aria-controls="app-sidebar"
+              title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            >
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="3" y="3" width="18" height="18" rx="2" />
+                <path d="M9 3v18" />
+              </svg>
             </button>
             <div className="flex-1">
               {title && title.trim() && <h1 className="text-[18px] font-medium text-ink leading-tight">{title}</h1>}

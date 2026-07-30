@@ -21,16 +21,18 @@ const COLUMNS = [
   {
     title: "Company",
     links: [
-      { label: "About", href: "/#how" },
+      // "About" (which pointed at #how) was dropped: it and "Our mission" were
+      // two entries for the same intent, and #how is already reachable from the
+      // top nav. One destination, no duplicate messaging.
       { label: "Our mission", href: "/#mission" },
     ],
   },
   {
     title: "Resources",
     links: [
-      { label: "Help center", href: "mailto:hello@interviewace.in" },
+      { label: "Help center", href: "mailto:interviewacee@gmail.com" },
       { label: "Interview guides", to: "/community" },
-      { label: "Contact", href: "mailto:hello@interviewace.in" },
+      { label: "Contact", href: "mailto:interviewacee@gmail.com" },
     ],
   },
   {

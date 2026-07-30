@@ -75,7 +75,7 @@ interviewace:
     # Sender identity for outbound email. SMTP itself is enabled by setting
     # SPRING_MAIL_HOST / SPRING_MAIL_PORT / SPRING_MAIL_USERNAME /
     # SPRING_MAIL_PASSWORD; without a host, emails are logged instead.
-    from: ${MAIL_FROM:InterviewAce <no-reply@interviewace.app>}
+    from: ${MAIL_FROM:InterviewAce <interviewacee@gmail.com>}
   files:
     storage-root: ${FILES_ROOT:./data/files}
     public-base-url: ${FILES_PUBLIC_URL:http://localhost:8080/files}

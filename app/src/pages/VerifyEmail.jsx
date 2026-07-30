@@ -147,7 +147,7 @@ export const VerifyEmail = () => {
                   {resending ? "Sending…" : "Request a new link"}
                 </Button>
               )}
-              <a href="mailto:hello@interviewace.in" className="eyebrow text-ink-3 hover:text-ink transition-colors">
+              <a href="mailto:interviewacee@gmail.com" className="eyebrow text-ink-3 hover:text-ink transition-colors">
                 Contact support
               </a>
             </div>

@@ -33,7 +33,7 @@ public class SmtpMailer implements Mailer {
     private final String from;
 
     public SmtpMailer(JavaMailSender sender,
-                      @Value("${interviewace.mail.from:InterviewAce <no-reply@interviewace.app>}") String from) {
+                      @Value("${interviewace.mail.from:InterviewAce <interviewacee@gmail.com>}") String from) {
         this.sender = sender;
         this.from = from;
     }

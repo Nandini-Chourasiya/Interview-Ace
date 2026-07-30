@@ -211,7 +211,7 @@ export const Pricing = () => {
             Create an account
           </Link>{" "}
           to get started. Questions?{" "}
-          <a href="mailto:hello@interviewace.in" className="text-ink hover:underline underline-offset-4">
+          <a href="mailto:interviewacee@gmail.com" className="text-ink hover:underline underline-offset-4">
             Email us
           </a>
         </p>

@@ -24,7 +24,7 @@ public final class EmailTemplates {
     private static final String INK = "#0a0a0a";
     private static final String MUTED = "#6b6b67";
     private static final String LINE = "#e4e3dc";
-    private static final String SUPPORT = "support@interviewace.app";
+    private static final String SUPPORT = "interviewacee@gmail.com";
 
     /** Booking confirmation — sent to the candidate once payment succeeds. */
     public static String bookingConfirmation(String candidateName, String proName,

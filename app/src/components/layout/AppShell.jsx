@@ -282,21 +282,43 @@ export const AppShell = ({ children, role: roleProp, title, subtitle, action }) 
           "flex h-[72px] items-center justify-between border-b border-line px-5",
           collapsed && "lg:justify-center lg:px-0"
         )}>
-          <Link to="/" className="flex items-center" aria-label="InterviewAce home">
-            {/* Collapsed rail is 76px — too narrow for the wordmark, so it
-                reduces to a monogram using the same two-tone treatment. */}
-            <span className={collapsed ? "lg:hidden" : undefined}><Logo size="md" /></span>
-            <span className={cn("wordmark hidden text-[19px]", collapsed && "lg:inline-flex")} aria-hidden="true">
-              <span>I</span><span className="text-ink-3">A</span>
-            </span>
+          {/* Collapsed rail is 72px — too narrow for the wordmark, so on desktop
+              the logo drops out entirely and the collapse toggle below is the
+              only child left, centred by the container's lg:justify-center.
+              Mobile is a full-width drawer, so the logo always stays there. */}
+          <Link
+            to="/"
+            className={cn("flex items-center", collapsed && "lg:hidden")}
+            aria-label="InterviewAce home"
+          >
+            <Logo size="md" />
           </Link>
+          {/* Mobile drawer close. Shares the trailing slot with the desktop
+              collapse toggle below — this one is lg:hidden, that one is
+              hidden lg:flex, so exactly one of the two ever shows. */}
           <button
-            className="pill flex h-11 w-11 items-center justify-center border border-line text-ink-3 lg:hidden"
+            className="pill flex h-11 w-11 shrink-0 items-center justify-center border border-line text-ink-3 lg:hidden"
             onClick={() => setMobileOpen(false)}
             aria-label="Close navigation menu"
           >
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
               <path d="M18 6L6 18M6 6l12 12"/>
+            </svg>
+          </button>
+          {/* Desktop rail toggle. It belongs to the sidebar and is rendered
+              here only — the page header carries page content exclusively, so
+              the control never migrates out of the rail when it collapses. */}
+          <button
+            onClick={toggleCollapsed}
+            className="pill hidden h-11 w-11 shrink-0 items-center justify-center border border-line text-ink-3 transition-colors hover:border-line-strong hover:text-ink lg:flex"
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-expanded={!collapsed}
+            aria-controls="app-sidebar"
+            title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="3" y="3" width="18" height="18" rx="2" />
+              <path d="M9 3v18" />
             </svg>
           </button>
         </div>
@@ -440,21 +462,9 @@ export const AppShell = ({ children, role: roleProp, title, subtitle, action }) 
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
             </button>
-            {/* Desktop rail toggle. Mirrors the mobile hamburger's slot — that
-                one is lg:hidden, this one hidden lg:flex, so exactly one shows. */}
-            <button
-              onClick={toggleCollapsed}
-              className="pill hidden h-11 w-11 items-center justify-center border border-line text-ink-3 transition-colors hover:border-line-strong hover:text-ink lg:flex"
-              aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-              aria-expanded={!collapsed}
-              aria-controls="app-sidebar"
-              title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <rect x="3" y="3" width="18" height="18" rx="2" />
-                <path d="M9 3v18" />
-              </svg>
-            </button>
+            {/* No sidebar control here by design — the rail owns its own
+                collapse toggle (see the sidebar header). This header shows page
+                content only: title, subtitle, search, notifications, action. */}
             <div className="flex-1">
               {title && title.trim() && <h1 className="text-[18px] font-medium text-ink leading-tight">{title}</h1>}
               {subtitle && subtitle.trim() && <p className="text-[12.5px] text-ink-3">{subtitle}</p>}

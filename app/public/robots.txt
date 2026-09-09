@@ -1,5 +1,6 @@
 User-agent: *
 Allow: /
+
 Disallow: /dashboard/
 Disallow: /interview/
 Disallow: /settings
@@ -8,7 +9,4 @@ Disallow: /profile/me
 Disallow: /verify-email
 Disallow: /reset-password
 
-Sitemap: https://interviewace.in/sitemap.xml
-
-# Crawl-delay for courtesy
-Crawl-delay: 2
+Sitemap: https://interview-ace-mauve.vercel.app/sitemap.xml

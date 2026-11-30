@@ -60,13 +60,13 @@ public class AiProperties {
 
     public static class Gemini {
         private String apiKey = "";
-        private String model = "gemini-flash-latest";
+        private String model = "gemini-3.5-flash-lite";
         /**
          * Comma-separated models tried in order when the configured model
          * answers 404 (Google retires Gemini models on a rolling schedule;
          * a retired model must degrade to the next one, not kill the module).
          */
-        private String fallbackModels = "gemini-3.5-flash,gemini-2.5-flash,gemini-2.5-flash-lite";
+        private String fallbackModels = "gemini-3.1-flash-lite,gemini-2.5-flash-lite";
         private int maxTokens = 1024;
         private String baseUrl = "https://generativelanguage.googleapis.com";
 
